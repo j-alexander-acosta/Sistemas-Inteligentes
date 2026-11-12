@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistemas Inteligentes - Dashboard de Razonamiento Bayesiano</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    input[type=range]::-webkit-slider-thumb {
+      appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      background: #3b82f6;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
+  <div class="max-w-7xl mx-auto space-y-8">
+    
+    <!-- Encabezado Principal -->
+    <header class="border-b border-slate-800 pb-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span class="text-xs uppercase tracking-widest font-semibold text-blue-400 bg-blue-950/70 border border-blue-800/60 px-3 py-1 rounded-full">
+            Sistemas Inteligentes &bull; Inferencia Probabilística
+          </span>
+          <h1 class="text-3xl md:text-4xl font-extrabold text-white mt-3 tracking-tight">
+            Teorema de Bayes y Actualización de Creencias
+          </h1>
+          <p class="text-slate-400 mt-2 text-base max-w-3xl">
+            Simulador interactivo del <span class="text-blue-300 font-medium">Problema del Falso Positivo</span> y la 
+            <span class="text-indigo-300 font-medium">Falacia de la Tasa Base</span>. Registra enunciados clínicos y compara escenarios poblacionales en tiempo real.
+          </p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-4 rounded-xl text-right">
+          <div class="text-xs text-slate-400 font-mono">Fórmula Fundamental</div>
+          <div class="text-sm font-semibold text-blue-400 font-mono mt-1">
+            P(C | +) = [ P(+ | C) &times; P(C) ] / P(+)
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- SECCIÓN NUEVA: BANCO Y REGISTRO DE EJEMPLOS / CASOS CLÍNICOS -->
+    <section class="bg-slate-900/90 border border-blue-500/40 rounded-2xl p-6 shadow-2xl space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div class="flex items-center gap-3">
+          <div class="p-2.5 bg-blue-600/20 text-blue-400 rounded-xl border border-blue-500/30">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                    d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-xl font-bold text-white">Banco y Registro de Ejemplos / Problemas Clínicos</h2>
+            <p class="text-xs text-slate-400">
+              Carga enunciados predefinidos o registra nuevos casos con su texto para resolverlos y proyectarlos automáticamente.
+            </p>
+          </div>
+        </div>
+        <button id="toggleFormBtn" class="text-xs font-semibold px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-all flex items-center gap-2">
+          <span>+ Registrar Nuevo Ejercicio</span>
+        </button>
+      </div>
+
+      <!-- Formulario para Registrar Nuevo Caso (Colapsable) -->
+      <div id="newCaseForm" class="hidden bg-slate-950 p-5 rounded-xl border border-blue-500/30 space-y-4">
+        <h3 class="text-sm font-bold text-blue-300 uppercase tracking-wider">Formulario de Registro de Caso</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="md:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Título o Enunciado del Ejercicio:</label>
+            <textarea id="formCaseTitle" rows="2" 
+                      placeholder="Ej: A disease affects 2% of the population. A medical test has: 95% detection probability, 10% false positive rate..." 
+                      class="w-full bg-slate-900 border border-slate-750 text-slate-100 rounded-lg p-2.5 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Prevalencia a Priori P(C) (%):</label>
+            <input type="number" id="formCasePrev" step="0.01" min="0.01" max="100" placeholder="Ej: 2.0" 
+                   class="w-full bg-slate-900 border border-slate-750 text-slate-100 rounded-lg p-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Sensibilidad P(+|C) (%):</label>
+            <input type="number" id="formCaseSens" step="0.1" min="0" max="100" placeholder="Ej: 95.0" 
+                   class="w-full bg-slate-900 border border-slate-750 text-slate-100 rounded-lg p-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Tasa de Falsos Positivos P(+|¬C) (%):</label>
+            <input type="number" id="formCaseFP" step="0.1" min="0" max="100" placeholder="Ej: 10.0" 
+                   class="w-full bg-slate-900 border border-slate-750 text-slate-100 rounded-lg p-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <span class="text-[11px] text-slate-500">Especificidad equivalente: 100% - Falsos Positivos</span>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Especificidad P(-|¬C) (%) (Opcional):</label>
+            <input type="number" id="formCaseEspec" step="0.1" min="0" max="100" placeholder="Ej: 90.0" 
+                   class="w-full bg-slate-900 border border-slate-750 text-slate-100 rounded-lg p-2 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="cancelFormBtn" class="px-3 py-1.5 text-xs text-slate-400 hover:text-white transition">Cancelar</button>
+          <button id="saveCaseBtn" class="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition">
+            Guardar en el Banco de Casos
+          </button>
+        </div>
+      </div>
+
+      <!-- Tarjetas de Ejemplos Registrados (Contenedor Dinámico) -->
+      <div id="casesList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Generado dinámicamente por JS -->
+      </div>
+    </section>
+
+    <!-- Controles de Escenarios (Grid de 2 Columnas) -->
+    <div id="scenariosSection" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      
+      <!-- ESCENARIO 1: Bajo Riesgo / Población General -->
+      <section class="bg-slate-900/90 border border-emerald-500/40 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+        <div class="absolute top-0 right-0 bg-emerald-500/20 text-emerald-300 text-xs font-semibold px-4 py-1 rounded-bl-xl border-l border-b border-emerald-500/30">
+          Escenario 1
+        </div>
+        <div class="flex items-center space-x-3 mb-4">
+          <div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div>
+          <h2 id="scenario1_title" class="text-xl font-bold text-white">Escenario 1: Población General</h2>
+        </div>
+        <p id="scenario1_desc" class="text-xs text-slate-400 mb-6">
+          Tamizaje o grupo de prueba para contrastar hipótesis probabilísticas.
+        </p>
+
+        <!-- Sliders Escenario 1 -->
+        <div class="space-y-5">
+          <!-- Prevalencia -->
+          <div>
+            <div class="flex justify-between text-sm mb-1">
+              <span class="font-medium text-slate-300">Prevalencia a Priori \(P(C)\):</span>
+              <span id="prev1_val" class="font-mono text-emerald-400 font-bold">2.00%</span>
+            </div>
+            <input id="prev1" type="range" min="0.01" max="50" step="0.05" value="2.0" 
+                   class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500">
+            <div class="flex justify-between text-[11px] text-slate-500 mt-1">
+              <span>0.01% (Rara)</span>
+              <span>25%</span>
+              <span>50%</span>
+            </div>
+          </div>
+
+          <!-- Sensibilidad -->
+          <div>
+            <div class="flex justify-between text-sm mb-1">
+              <span class="font-medium text-slate-300">Sensibilidad \(P(+|C)\) - Detección:</span>
+              <span id="sens1_val" class="font-mono text-emerald-400 font-bold">95.0%</span>
+            </div>
+            <input id="sens1" type="range" min="50" max="100" step="0.5" value="95.0" 
+                   class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500">
+            <div class="flex justify-between text-[11px] text-slate-500 mt-1">
+              <span>50%</span>
+              <span>75%</span>
+              <span>100% (Perfecta)</span>
+            </div>
+          </div>
+
+          <!-- Especificidad -->
+          <div>
+            <div class="flex justify-between text-sm mb-1">
+              <span class="font-medium text-slate-300">Especificidad \(P(-|\neg C)\) <span id="tfp1_label" class="text-slate-400 text-xs font-normal">(FP: 10.0%)</span>:</span>
+              <span id="espec1_val" class="font-mono text-emerald-400 font-bold">90.0%</span>
+            </div>
+            <input id="espec1" type="range" min="50" max="100" step="0.5" value="90.0" 
+                   class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500">
+            <div class="flex justify-between text-[11px] text-slate-500 mt-1">
+              <span>50% (50% FP)</span>
+              <span>75% (25% FP)</span>
+              <span>100% (0% FP)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Resultado Escenario 1 -->
+        <div class="mt-6 pt-5 border-t border-slate-800 grid grid-cols-2 gap-4">
+          <div class="bg-slate-950/80 p-4 rounded-xl border border-emerald-900/40">
+            <div class="text-xs text-slate-400 uppercase tracking-wider">Posteriori VPP \(P(C|+)\)</div>
+            <div id="vpp1_display" class="text-3xl font-extrabold text-emerald-400 font-mono mt-1">16.24%</div>
+            <div class="text-[11px] text-slate-400 mt-1">Probabilidad real si el test es (+)</div>
+          </div>
+          <div class="bg-slate-950/80 p-4 rounded-xl border border-slate-800">
+            <div class="text-xs text-slate-400 uppercase tracking-wider">Evidencia Total \(P(+)\)</div>
+            <div id="evid1_display" class="text-3xl font-bold text-slate-200 font-mono mt-1">11.70%</div>
+            <div class="text-[11px] text-slate-400 mt-1">Proporción total de alertas (+)</div>
+          </div>
+        </div>
+
+        <!-- Desglose Poblacional (100k) -->
+        <div class="mt-4 p-3 bg-slate-950/50 rounded-lg text-xs font-mono space-y-1 text-slate-300 border border-slate-800/80">
+          <div class="flex justify-between">
+            <span>Verdaderos Positivos (VP):</span>
+            <span id="vp1_count" class="text-emerald-400 font-bold">1,900</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Falsos Positivos (FP):</span>
+            <span id="fp1_count" class="text-rose-400 font-bold">9,800</span>
+          </div>
+          <div class="flex justify-between border-t border-slate-800 pt-1 text-slate-400">
+            <span>Razón de Precisión:</span>
+            <span>1,900 / (1,900 + 9,800) = <strong id="ratio1_str" class="text-emerald-300">16.24%</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ESCENARIO 2: Alto Riesgo / Comparación -->
+      <section class="bg-slate-900/90 border border-purple-500/40 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+        <div class="absolute top-0 right-0 bg-purple-500/20 text-purple-300 text-xs font-semibold px-4 py-1 rounded-bl-xl border-l border-b border-purple-500/30">
+          Escenario 2
+        </div>
+        <div class="flex items-center space-x-3 mb-4">
+          <div class="w-3 h-3 rounded-full bg-purple-400 animate-pulse"></div>
+          <h2 id="scenario2_title" class="text-xl font-bold text-white">Escenario 2: Grupo de Alto Riesgo</h2>
+        </div>
+        <p id="scenario2_desc" class="text-xs text-slate-400 mb-6">
+          Grupo con mayor prevalencia previa o parámetros alternativos para contraste.
+        </p>
+
+        <!-- Sliders Escenario 2 -->
+        <div class="space-y-5">
+          <!-- Prevalencia -->
+          <div>
+            <div class="flex justify-between text-sm mb-1">
+              <span class="font-medium text-slate-300">Prevalencia a Priori \(P(C)\):</span>
+              <span id="prev2_val" class="font-mono text-purple-400 font-bold">15.0%</span>
+            </div>
+            <input id="prev2" type="range" min="0.01" max="50" step="0.5" value="15.0" 
+                   class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-purple-500">
+            <div class="flex justify-between text-[11px] text-slate-500 mt-1">
+              <span>0.01%</span>
+              <span>25%</span>
+              <span>50%</span>
+            </div>
+          </div>
+
+          <!-- Sensibilidad -->
+          <div>
+            <div class="flex justify-between text-sm mb-1">
+              <span class="font-medium text-slate-300">Sensibilidad \(P(+|C)\) - Detección:</span>
+              <span id="sens2_val" class="font-mono text-purple-400 font-bold">95.0%</span>
+            </div>
+            <input id="sens2" type="range" min="50" max="100" step="0.5" value="95.0" 
+                   class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-purple-500">
+            <div class="flex justify-between text-[11px] text-slate-500 mt-1">
+              <span>50%</span>
+              <span>75%</span>
+              <span>100%</span>
+            </div>
+          </div>
+
+          <!-- Especificidad -->
+          <div>
+            <div class="flex justify-between text-sm mb-1">
+              <span class="font-medium text-slate-300">Especificidad \(P(-|\neg C)\) <span id="tfp2_label" class="text-slate-400 text-xs font-normal">(FP: 10.0%)</span>:</span>
+              <span id="espec2_val" class="font-mono text-purple-400 font-bold">90.0%</span>
+            </div>
+            <input id="espec2" type="range" min="50" max="100" step="0.5" value="90.0" 
+                   class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-purple-500">
+            <div class="flex justify-between text-[11px] text-slate-500 mt-1">
+              <span>50%</span>
+              <span>75%</span>
+              <span>100%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Resultado Escenario 2 -->
+        <div class="mt-6 pt-5 border-t border-slate-800 grid grid-cols-2 gap-4">
+          <div class="bg-slate-950/80 p-4 rounded-xl border border-purple-900/40">
+            <div class="text-xs text-slate-400 uppercase tracking-wider">Posteriori VPP \(P(C|+)\)</div>
+            <div id="vpp2_display" class="text-3xl font-extrabold text-purple-400 font-mono mt-1">62.64%</div>
+            <div class="text-[11px] text-slate-400 mt-1">Probabilidad real si el test es (+)</div>
+          </div>
+          <div class="bg-slate-950/80 p-4 rounded-xl border border-slate-800">
+            <div class="text-xs text-slate-400 uppercase tracking-wider">Evidencia Total \(P(+)\)</div>
+            <div id="evid2_display" class="text-3xl font-bold text-slate-200 font-mono mt-1">22.75%</div>
+            <div class="text-[11px] text-slate-400 mt-1">Proporción total de alertas (+)</div>
+          </div>
+        </div>
+
+        <!-- Desglose Poblacional (100k) -->
+        <div class="mt-4 p-3 bg-slate-950/50 rounded-lg text-xs font-mono space-y-1 text-slate-300 border border-slate-800/80">
+          <div class="flex justify-between">
+            <span>Verdaderos Positivos (VP):</span>
+            <span id="vp2_count" class="text-purple-400 font-bold">14,250</span>
+          </div>
+          <div class="flex justify-between">
+            <span>Falsos Positivos (FP):</span>
+            <span id="fp2_count" class="text-rose-400 font-bold">8,500</span>
+          </div>
+          <div class="flex justify-between border-t border-slate-800 pt-1 text-slate-400">
+            <span>Razón de Precisión:</span>
+            <span>14,250 / (14,250 + 8,500) = <strong id="ratio2_str" class="text-purple-300">62.64%</strong></span>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Sección de Visualizaciones Dinámicas y Gráficas Comparativas -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      
+      <!-- Gráfica 1: Curva de Probabilidad a Posteriori vs Prevalencia -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-bold text-white flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+            Curva de Actualización Bayesiana (VPP vs Prevalencia)
+          </h3>
+          <span class="text-xs text-slate-400 font-mono">0% a 50% Prevalencia</span>
+        </div>
+        <p class="text-xs text-slate-400 mb-4">
+          Curva sigmoidea de respuesta. Los puntos proyectan el estado actual de cada escenario sobre la curva.
+        </p>
+        <div class="relative h-72">
+          <canvas id="curveChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Gráfica 2: Comparación Directa de Escenarios (Barras Superpuestas) -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-bold text-white flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+            Contraste de Métricas Clave entre Escenarios
+          </h3>
+          <span class="text-xs text-slate-400 font-mono">Escenario 1 vs Escenario 2</span>
+        </div>
+        <p class="text-xs text-slate-400 mb-4">
+          Comparativa lado a lado de la creencia inicial (Priori), el posterior resultante (VPP), la evidencia total y el VPN.
+        </p>
+        <div class="relative h-72">
+          <canvas id="barComparisonChart"></canvas>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Desglose Matemático Paso a Paso -->
+    <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
+      <h3 class="text-lg font-bold text-white mb-3 flex items-center gap-2">
+        <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
+                d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+        </svg>
+        Desglose Dinámico de la Inferencia (Escenario 1)
+      </h3>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs font-mono">
+        <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+          <div class="text-slate-400 uppercase">1. Priori \(P(C)\)</div>
+          <div id="step_priori" class="text-emerald-400 font-bold text-sm mt-1">0.0200</div>
+          <div class="text-slate-500 text-[11px] mt-1">Creencia inicial previa al test</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+          <div class="text-slate-400 uppercase">2. Verosimilitud \(P(+|C)\)</div>
+          <div id="step_sens" class="text-blue-400 font-bold text-sm mt-1">0.9500</div>
+          <div class="text-slate-500 text-[11px] mt-1">Capacidad detectora del test</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+          <div class="text-slate-400 uppercase">3. Evidencia Marginal \(P(+)\)</div>
+          <div id="step_evid" class="text-amber-400 font-bold text-sm mt-1">0.1170</div>
+          <div class="text-slate-500 text-[11px] mt-1">\(VP + FP = 0.0190 + 0.0980\)</div>
+        </div>
+        <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+          <div class="text-slate-400 uppercase">4. Posteriori \(P(C|+)\)</div>
+          <div id="step_vpp" class="text-rose-400 font-bold text-sm mt-1">0.1624 (16.24%)</div>
+          <div class="text-slate-500 text-[11px] mt-1">\(0.0190 / 0.1170\)</div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // Banco Inicial de Casos (incluye el caso del usuario)
+    const DEFAULT_CASES = [
+      {
+        id: "case-user-1",
+        title: "Caso Clínico: Infección en Población (2% Prevalencia)",
+        description: "A disease affects 2% of the population. A medical test has: 95% probability of detecting the disease when a person is infected, and 10% probability of giving a positive result when a person is healthy.",
+        prev: 2.0,
+        sens: 95.0,
+        espec: 90.0,
+        badge: "Requerido por Usuario"
+      },
+      {
+        id: "case-default-1",
+        title: "Tamizaje Asintomático Masivo (Enfermedad Rara)",
+        description: "Enfermedad con 0.5% de prevalencia. Test con 99% de sensibilidad y 95% de especificidad (5% falsos positivos).",
+        prev: 0.5,
+        sens: 99.0,
+        espec: 95.0,
+        badge: "Baja Prevalencia"
+      },
+      {
+        id: "case-default-2",
+        title: "Grupo Focalizado / Síntomas Evidentes",
+        description: "Población seleccionada con 15% de prevalencia previa. Misma prueba con 95% de sensibilidad y 90% de especificidad.",
+        prev: 15.0,
+        sens: 95.0,
+        espec: 90.0,
+        badge: "Alto Riesgo"
+      }
+    ];
+
+    // Cargar casos desde LocalStorage o usar los por defecto
+    function getStoredCases() {
+      const stored = localStorage.getItem("bayes_registered_cases");
+      if (stored) {
+        try {
+          return JSON.parse(stored);
+        } catch(e) {
+          console.error("Error al leer LocalStorage", e);
+        }
+      }
+      return DEFAULT_CASES;
+    }
+
+    function saveCases(cases) {
+      localStorage.setItem("bayes_registered_cases", JSON.stringify(cases));
+    }
+
+    // Renderizar tarjetas de casos en el HTML
+    function renderCasesList() {
+      const cases = getStoredCases();
+      const container = document.getElementById("casesList");
+      container.innerHTML = "";
+
+      cases.forEach((item, index) => {
+        const tfp = (100 - item.espec).toFixed(1);
+        const card = document.createElement("div");
+        card.className = "bg-slate-950/80 border border-slate-800 hover:border-blue-500/50 p-4 rounded-xl flex flex-col justify-between transition-all shadow-md";
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800/60">
+                ${item.badge || 'Caso Registrado'}
+              </span>
+              <span class="text-xs text-slate-500 font-mono">#${index + 1}</span>
+            </div>
+            <h4 class="text-sm font-bold text-white mb-1.5 leading-snug">${item.title}</h4>
+            <p class="text-xs text-slate-400 mb-3 line-clamp-3">${item.description}</p>
+            <div class="grid grid-cols-3 gap-1.5 text-center bg-slate-900/90 p-2 rounded-lg text-[11px] font-mono mb-4 border border-slate-800">
+              <div>
+                <span class="text-slate-500 block text-[9px]">Prevalencia</span>
+                <span class="text-emerald-400 font-bold">${item.prev}%</span>
+              </div>
+              <div>
+                <span class="text-slate-500 block text-[9px]">Sensibilidad</span>
+                <span class="text-blue-400 font-bold">${item.sens}%</span>
+              </div>
+              <div>
+                <span class="text-slate-500 block text-[9px]">Falsos Pos.</span>
+                <span class="text-rose-400 font-bold">${tfp}%</span>
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-850">
+            <button onclick="applyCaseToScenario('${item.id}', 1)" 
+                    class="px-2.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600 border border-emerald-500/40 text-emerald-300 hover:text-white rounded text-xs font-medium transition flex items-center justify-center gap-1">
+              <span>Cargar en Esc. 1</span>
+            </button>
+            <button onclick="applyCaseToScenario('${item.id}', 2)" 
+                    class="px-2.5 py-1.5 bg-purple-600/20 hover:bg-purple-600 border border-purple-500/40 text-purple-300 hover:text-white rounded text-xs font-medium transition flex items-center justify-center gap-1">
+              <span>Cargar en Esc. 2</span>
+            </button>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    // Aplicar un caso seleccionado a un escenario
+    window.applyCaseToScenario = function(caseId, scenarioNum) {
+      const cases = getStoredCases();
+      const targetCase = cases.find(c => c.id === caseId);
+      if (!targetCase) return;
+
+      if (scenarioNum === 1) {
+        prev1Input.value = targetCase.prev;
+        sens1Input.value = targetCase.sens;
+        espec1Input.value = targetCase.espec;
+        document.getElementById("scenario1_title").textContent = `Esc. 1: ${targetCase.title}`;
+        document.getElementById("scenario1_desc").textContent = targetCase.description;
+      } else {
+        prev2Input.value = targetCase.prev;
+        sens2Input.value = targetCase.sens;
+        espec2Input.value = targetCase.espec;
+        document.getElementById("scenario2_title").textContent = `Esc. 2: ${targetCase.title}`;
+        document.getElementById("scenario2_desc").textContent = targetCase.description;
+      }
+
+      updateDashboard();
+      
+      // Desplazamiento suave al área de controles
+      document.getElementById("scenariosSection").scrollIntoView({ behavior: 'smooth' });
+    };
+
+    // Función central de cálculo bayesiano
+    function computeBayes(prevalencia, sensibilidad, especificidad, cohorte = 100000) {
+      const pC = prevalencia;
+      const pNoC = 1.0 - prevalencia;
+      const sens = sensibilidad;
+      const espec = especificidad;
+      const tfp = 1.0 - espec;
+      const tfn = 1.0 - sens;
+
+      const pVP = sens * pC;
+      const pFP = tfp * pNoC;
+      const pEvidPos = pVP + pFP;
+
+      const pVN = espec * pNoC;
+      const pFN = tfn * pC;
+      const pEvidNeg = pVN + pFN;
+
+      const vpp = pEvidPos > 0 ? (pVP / pEvidPos) : 0;
+      const vpn = pEvidNeg > 0 ? (pVN / pEvidNeg) : 0;
+
+      const nEnfermos = Math.round(cohorte * pC);
+      const nSanos = cohorte - nEnfermos;
+      const nVP = Math.round(nEnfermos * sens);
+      const nFP = Math.round(nSanos * tfp);
+      const nVN = Math.round(nSanos * espec);
+      const nFN = Math.round(nEnfermos * tfn);
+
+      return {
+        pC, sens, espec, tfp, pVP, pFP, pEvidPos, vpp, vpn,
+        nVP, nFP, nVN, nFN, nEnfermos, nSanos,
+        totalPositivos: nVP + nFP
+      };
+    }
+
+    // Referencias DOM
+    const prev1Input = document.getElementById('prev1');
+    const sens1Input = document.getElementById('sens1');
+    const espec1Input = document.getElementById('espec1');
+
+    const prev2Input = document.getElementById('prev2');
+    const sens2Input = document.getElementById('sens2');
+    const espec2Input = document.getElementById('espec2');
+
+    // Inicializar Gráficas con Chart.js
+    let curveChart, barComparisonChart;
+
+    function initCharts() {
+      // Gráfica de Curva
+      const ctxCurve = document.getElementById('curveChart').getContext('2d');
+      curveChart = new Chart(ctxCurve, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: 'Curva Teórica VPP (Escenario 1 Sens/Espec)',
+              data: [],
+              borderColor: '#10b981',
+              backgroundColor: 'rgba(16, 185, 129, 0.1)',
+              borderWidth: 2,
+              tension: 0.3,
+              fill: false,
+              pointRadius: 0
+            },
+            {
+              label: 'Punto Operación Escenario 1',
+              data: [],
+              backgroundColor: '#10b981',
+              borderColor: '#ffffff',
+              borderWidth: 2,
+              pointRadius: 7,
+              showLine: false
+            },
+            {
+              label: 'Punto Operación Escenario 2',
+              data: [],
+              backgroundColor: '#c084fc',
+              borderColor: '#ffffff',
+              borderWidth: 2,
+              pointRadius: 7,
+              showLine: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              labels: { color: '#94a3b8', font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.parsed.y).toFixed(2)}%`
+              }
+            }
+          },
+          scales: {
+            x: {
+              title: { display: true, text: 'Prevalencia a Priori (%)', color: '#64748b' },
+              grid: { color: '#1e293b' },
+              ticks: { color: '#94a3b8' }
+            },
+            y: {
+              title: { display: true, text: 'Posteriori VPP (%)', color: '#64748b' },
+              grid: { color: '#1e293b' },
+              ticks: { color: '#94a3b8' },
+              min: 0,
+              max: 100
+            }
+          }
+        }
+      });
+
+      // Gráfica de Barras Comparativa
+      const ctxBar = document.getElementById('barComparisonChart').getContext('2d');
+      barComparisonChart = new Chart(ctxBar, {
+        type: 'bar',
+        data: {
+          labels: ['Priori P(C)', 'Evidencia P(+)', 'Posteriori VPP', 'VPN'],
+          datasets: [
+            {
+              label: 'Escenario 1 (Verde)',
+              data: [0, 0, 0, 0],
+              backgroundColor: 'rgba(16, 185, 129, 0.75)',
+              borderColor: '#10b981',
+              borderWidth: 1
+            },
+            {
+              label: 'Escenario 2 (Púrpura)',
+              data: [0, 0, 0, 0],
+              backgroundColor: 'rgba(192, 132, 252, 0.75)',
+              borderColor: '#c084fc',
+              borderWidth: 1
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              labels: { color: '#94a3b8', font: { size: 11 } }
+            },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.parsed.y).toFixed(2)}%`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: '#94a3b8' }
+            },
+            y: {
+              title: { display: true, text: 'Porcentaje (%)', color: '#64748b' },
+              grid: { color: '#1e293b' },
+              ticks: { color: '#94a3b8' },
+              min: 0,
+              max: 100
+            }
+          }
+        }
+      });
+    }
+
+    function updateDashboard() {
+      // Valores Escenario 1
+      const p1 = parseFloat(prev1Input.value) / 100;
+      const s1 = parseFloat(sens1Input.value) / 100;
+      const e1 = parseFloat(espec1Input.value) / 100;
+
+      // Valores Escenario 2
+      const p2 = parseFloat(prev2Input.value) / 100;
+      const s2 = parseFloat(sens2Input.value) / 100;
+      const e2 = parseFloat(espec2Input.value) / 100;
+
+      // Cálculos
+      const r1 = computeBayes(p1, s1, e1);
+      const r2 = computeBayes(p2, s2, e2);
+
+      // Actualizar Etiquetas Escenario 1
+      document.getElementById('prev1_val').textContent = (p1 * 100).toFixed(2) + '%';
+      document.getElementById('sens1_val').textContent = (s1 * 100).toFixed(1) + '%';
+      document.getElementById('espec1_val').textContent = (e1 * 100).toFixed(1) + '%';
+      document.getElementById('tfp1_label').textContent = `(FP: ${(r1.tfp * 100).toFixed(1)}%)`;
+      document.getElementById('vpp1_display').textContent = (r1.vpp * 100).toFixed(2) + '%';
+      document.getElementById('evid1_display').textContent = (r1.pEvidPos * 100).toFixed(2) + '%';
+      document.getElementById('vp1_count').textContent = r1.nVP.toLocaleString();
+      document.getElementById('fp1_count').textContent = r1.nFP.toLocaleString();
+      document.getElementById('ratio1_str').textContent = (r1.vpp * 100).toFixed(2) + '%';
+
+      // Actualizar Desglose Paso a Paso
+      document.getElementById('step_priori').textContent = p1.toFixed(4);
+      document.getElementById('step_sens').textContent = s1.toFixed(4);
+      document.getElementById('step_evid').textContent = r1.pEvidPos.toFixed(4);
+      document.getElementById('step_vpp').textContent = (r1.vpp).toFixed(4) + ` (${(r1.vpp * 100).toFixed(2)}%)`;
+
+      // Actualizar Etiquetas Escenario 2
+      document.getElementById('prev2_val').textContent = (p2 * 100).toFixed(2) + '%';
+      document.getElementById('sens2_val').textContent = (s2 * 100).toFixed(1) + '%';
+      document.getElementById('espec2_val').textContent = (e2 * 100).toFixed(1) + '%';
+      document.getElementById('tfp2_label').textContent = `(FP: ${(r2.tfp * 100).toFixed(1)}%)`;
+      document.getElementById('vpp2_display').textContent = (r2.vpp * 100).toFixed(2) + '%';
+      document.getElementById('evid2_display').textContent = (r2.pEvidPos * 100).toFixed(2) + '%';
+      document.getElementById('vp2_count').textContent = r2.nVP.toLocaleString();
+      document.getElementById('fp2_count').textContent = r2.nFP.toLocaleString();
+      document.getElementById('ratio2_str').textContent = (r2.vpp * 100).toFixed(2) + '%';
+
+      // Actualizar Gráfica de Barras
+      barComparisonChart.data.datasets[0].data = [
+        (p1 * 100).toFixed(2),
+        (r1.pEvidPos * 100).toFixed(2),
+        (r1.vpp * 100).toFixed(2),
+        (r1.vpn * 100).toFixed(2)
+      ];
+      barComparisonChart.data.datasets[1].data = [
+        (p2 * 100).toFixed(2),
+        (r2.pEvidPos * 100).toFixed(2),
+        (r2.vpp * 100).toFixed(2),
+        (r2.vpn * 100).toFixed(2)
+      ];
+      barComparisonChart.update();
+
+      // Generar puntos para la curva teórica basada en s1 y e1
+      const curveX = [];
+      const curveY = [];
+      for (let prevStep = 0.1; prevStep <= 50; prevStep += 1.0) {
+        const pStep = prevStep / 100;
+        const b = computeBayes(pStep, s1, e1);
+        curveX.push(prevStep.toFixed(1) + '%');
+        curveY.push((b.vpp * 100).toFixed(2));
+      }
+
+      curveChart.data.labels = curveX;
+      curveChart.data.datasets[0].data = curveY;
+
+      // Puntos de operación actuales
+      const p1Pct = (p1 * 100);
+      const p2Pct = (p2 * 100);
+
+      const pt1Data = curveX.map((lbl) => {
+        const val = parseFloat(lbl);
+        return Math.abs(val - p1Pct) < 0.8 ? (r1.vpp * 100).toFixed(2) : null;
+      });
+      const pt2Data = curveX.map((lbl) => {
+        const val = parseFloat(lbl);
+        return Math.abs(val - p2Pct) < 0.8 ? (r2.vpp * 100).toFixed(2) : null;
+      });
+
+      curveChart.data.datasets[1].data = pt1Data;
+      curveChart.data.datasets[2].data = pt2Data;
+      curveChart.update();
+    }
+
+    // Manejo del Formulario de Nuevo Caso
+    const toggleFormBtn = document.getElementById("toggleFormBtn");
+    const newCaseForm = document.getElementById("newCaseForm");
+    const cancelFormBtn = document.getElementById("cancelFormBtn");
+    const saveCaseBtn = document.getElementById("saveCaseBtn");
+
+    const formTitle = document.getElementById("formCaseTitle");
+    const formPrev = document.getElementById("formCasePrev");
+    const formSens = document.getElementById("formCaseSens");
+    const formFP = document.getElementById("formCaseFP");
+    const formEspec = document.getElementById("formCaseEspec");
+
+    // Sincronizar Falsos Positivos y Especificidad en el formulario
+    formFP.addEventListener("input", () => {
+      const fpVal = parseFloat(formFP.value);
+      if (!isNaN(fpVal)) {
+        formEspec.value = Math.max(0, Math.min(100, 100 - fpVal)).toFixed(1);
+      }
+    });
+
+    formEspec.addEventListener("input", () => {
+      const especVal = parseFloat(formEspec.value);
+      if (!isNaN(especVal)) {
+        formFP.value = Math.max(0, Math.min(100, 100 - especVal)).toFixed(1);
+      }
+    });
+
+    toggleFormBtn.addEventListener("click", () => {
+      newCaseForm.classList.toggle("hidden");
+    });
+
+    cancelFormBtn.addEventListener("click", () => {
+      newCaseForm.classList.add("hidden");
+    });
+
+    saveCaseBtn.addEventListener("click", () => {
+      const title = formTitle.value.trim();
+      const prev = parseFloat(formPrev.value);
+      const sens = parseFloat(formSens.value);
+      let espec = parseFloat(formEspec.value);
+      const fp = parseFloat(formFP.value);
+
+      if (!title) {
+        alert("Por favor ingresa un título o descripción para el ejercicio.");
+        return;
+      }
+      if (isNaN(prev) || prev <= 0 || prev > 100) {
+        alert("La prevalencia debe ser un valor válido entre 0.01 y 100.");
+        return;
+      }
+      if (isNaN(sens) || sens < 0 || sens > 100) {
+        alert("La sensibilidad debe ser un valor entre 0 y 100.");
+        return;
+      }
+      if (isNaN(espec)) {
+        if (!isNaN(fp)) {
+          espec = 100 - fp;
+        } else {
+          alert("Debes indicar la especificidad o la tasa de falsos positivos.");
+          return;
+        }
+      }
+
+      const newCase = {
+        id: "case-custom-" + Date.now(),
+        title: title.length > 50 ? title.substring(0, 47) + "..." : title,
+        description: title,
+        prev: prev,
+        sens: sens,
+        espec: Math.max(0, Math.min(100, espec)),
+        badge: "Personalizado"
+      };
+
+      const cases = getStoredCases();
+      cases.unshift(newCase);
+      saveCases(cases);
+      renderCasesList();
+
+      // Limpiar formulario y ocultar
+      formTitle.value = "";
+      formPrev.value = "";
+      formSens.value = "";
+      formFP.value = "";
+      formEspec.value = "";
+      newCaseForm.classList.add("hidden");
+
+      // Cargar automáticamente en el Escenario 1
+      applyCaseToScenario(newCase.id, 1);
+    });
+
+    // Event Listeners de Sliders
+    [prev1Input, sens1Input, espec1Input, prev2Input, sens2Input, espec2Input].forEach(slider => {
+      slider.addEventListener('input', updateDashboard);
+    });
+
+    // Arrancar al cargar la página
+    window.addEventListener('DOMContentLoaded', () => {
+      initCharts();
+      renderCasesList();
+      // Aplicar el caso 1 por defecto (el caso clínico del usuario)
+      applyCaseToScenario("case-user-1", 1);
+    });
+  </script>
+</body>
+</html>
