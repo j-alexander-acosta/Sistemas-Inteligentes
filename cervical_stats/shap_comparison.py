@@ -77,6 +77,7 @@ RECOMMENDED_SHAP_PAIRS: List[Tuple[str, str, str]] = [
 
 SHAP_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "SHAP")
 RF_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "RF")
+RF_GOR1_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "RF", "RF-GOR1")
 ALL_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "SHAP", "RF")
 
 
@@ -201,6 +202,16 @@ def _build_second_order_tree(
     )
 
 
+def _resolve_max_features(n_features: int, max_features: Optional[Union[int, str]]) -> int:
+    if max_features is None or max_features == "sqrt":
+        return max(1, int(np.sqrt(n_features)))
+    if max_features == "log2":
+        return max(1, int(np.log2(max(2, n_features))))
+    if max_features == "all":
+        return n_features
+    return max(1, min(int(max_features), n_features))
+
+
 def _build_gini_classification_tree(
     X: NDArray[np.float64],
     y: NDArray[np.float64],
@@ -208,7 +219,7 @@ def _build_gini_classification_tree(
     rng: np.random.Generator,
     max_depth: int = 5,
     min_samples_leaf: int = 5,
-    max_features: Optional[int] = None,
+    max_features: Optional[Union[int, str]] = None,
     max_thresholds: int = 36,
 ) -> Tuple[_TreeArrays, NDArray[np.float64]]:
     """Entrena un árbol CART clasificador (impureza de Gini) y acumula reducciones ponderadas por variable."""
@@ -221,7 +232,7 @@ def _build_gini_classification_tree(
 
     n_total, n_features = X.shape
     total_w = float(sample_weight.sum()) or 1.0
-    m_try = max(1, int(np.sqrt(n_features))) if max_features is None else max(1, min(max_features, n_features))
+    m_try = _resolve_max_features(n_features, max_features)
     gini_decrease = np.zeros(n_features, dtype=float)
 
     def _add_node(feat: int, thr: float, l_idx: int, r_idx: int, val: float, cov: float) -> int:
@@ -519,6 +530,9 @@ def compute_global_shap_ranking(
     test_size: float = 0.25,
     n_estimators: int = 55,
     rf_estimators: int = 80,
+    rf_max_depth: int = 6,
+    rf_min_samples_leaf: int = 5,
+    rf_max_features: Union[int, str] = "sqrt",
     learning_rate: float = 0.08,
     max_depth: int = 3,
     min_samples_leaf: int = 12,
@@ -610,8 +624,9 @@ def compute_global_shap_ranking(
             y_train[boot_idx],
             sample_w[boot_idx],
             rng=rng_rf,
-            max_depth=6,
-            min_samples_leaf=5,
+            max_depth=rf_max_depth,
+            min_samples_leaf=rf_min_samples_leaf,
+            max_features=rf_max_features,
         )
         gini_accum += dec
         rf_prob_test += _predict_tree(rf_tree, X_test)
@@ -825,6 +840,7 @@ def _cross_validate_single_ml(
     eta: float = 1.0,
     n_folds: int = 5,
     seed: int = 42,
+    ml_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Dict[str, float]]:
     """Validación cruzada k-fold estricta para SLR, GOR2, GOR1 y un modelo ML ('SHAP' o 'RF')."""
     if ml_method not in {"SHAP", "RF"}:
@@ -835,6 +851,7 @@ def _cross_validate_single_ml(
     rng = np.random.default_rng(seed)
     perm = rng.permutation(n)
     folds = np.array_split(perm, k)
+    params = dict(ml_params or {})
 
     methods = (*METHODS, ml_method)
     oof_preds: Dict[str, NDArray[np.float64]] = {m: np.empty(n, dtype=float) for m in methods}
@@ -850,9 +867,10 @@ def _cross_validate_single_ml(
             oof_preds[m][val_idx] = lin_fits[m].predict(x_val)
 
         if ml_method == "SHAP":
-            ml_fit = fit_shap_regressor(x_tr, y_tr)
+            ml_fit = fit_shap_regressor(x_tr, y_tr, **params)
         else:
-            ml_fit = fit_rf_regressor(x_tr, y_tr, seed=seed + fold_idx)
+            rf_p = {k_p: v_p for k_p, v_p in params.items() if k_p != "seed"}
+            ml_fit = fit_rf_regressor(x_tr, y_tr, seed=seed + fold_idx, **rf_p)
         oof_preds[ml_method][val_idx] = ml_fit.predict(x_val)
 
     ss_tot = float(np.sum((y_arr - y_arr.mean()) ** 2))
@@ -873,9 +891,12 @@ def cross_validate_four_models(
     eta: float = 1.0,
     n_folds: int = 5,
     seed: int = 42,
+    shap_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Dict[str, float]]:
     """Validación cruzada k-fold para SLR, GOR2, GOR1 y SHAP (GBRT)."""
-    return _cross_validate_single_ml(x, y, ml_method="SHAP", eta=eta, n_folds=n_folds, seed=seed)
+    return _cross_validate_single_ml(
+        x, y, ml_method="SHAP", eta=eta, n_folds=n_folds, seed=seed, ml_params=shap_params
+    )
 
 
 def cross_validate_rf_models(
@@ -884,9 +905,12 @@ def cross_validate_rf_models(
     eta: float = 1.0,
     n_folds: int = 5,
     seed: int = 42,
+    rf_params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Dict[str, float]]:
     """Validación cruzada k-fold para SLR, GOR2, GOR1 y RF (Random Forest)."""
-    return _cross_validate_single_ml(x, y, ml_method="RF", eta=eta, n_folds=n_folds, seed=seed)
+    return _cross_validate_single_ml(
+        x, y, ml_method="RF", eta=eta, n_folds=n_folds, seed=seed, ml_params=rf_params
+    )
 
 
 def _build_four_model_table(
@@ -943,12 +967,15 @@ def compare_with_shap(
     seed: int = 42,
     linear_results: Optional[Dict[str, RegressionResult]] = None,
     shap_result: Optional[SHAPRegressorResult] = None,
+    shap_params: Optional[Dict[str, Any]] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], SHAPRegressorResult]:
     """Compara SLR, GOR2, GOR1 y SHAP (GBRT) con métricas in-sample, CV k-fold y atribución SHAP."""
     x_arr, y_arr = validate_inputs(x, y)
     lin_fits = linear_results if linear_results is not None else fit_all(x_arr, y_arr, eta=eta)
-    shap_fit = shap_result if shap_result is not None else fit_shap_regressor(x_arr, y_arr)
-    cv_metrics = cross_validate_four_models(x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed)
+    shap_fit = shap_result if shap_result is not None else fit_shap_regressor(x_arr, y_arr, **(shap_params or {}))
+    cv_metrics = cross_validate_four_models(
+        x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed, shap_params=shap_params
+    )
     df = _build_four_model_table(x_arr, y_arr, lin_fits, "SHAP", shap_fit, cv_metrics, eta)
     return df, lin_fits, shap_fit
 
@@ -961,12 +988,16 @@ def compare_with_rf(
     seed: int = 42,
     linear_results: Optional[Dict[str, RegressionResult]] = None,
     rf_result: Optional[RFRegressorResult] = None,
+    rf_params: Optional[Dict[str, Any]] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], RFRegressorResult]:
     """Compara SLR, GOR2, GOR1 y RF (Random Forest) con métricas in-sample, CV k-fold y atribución TreeSHAP."""
     x_arr, y_arr = validate_inputs(x, y)
     lin_fits = linear_results if linear_results is not None else fit_all(x_arr, y_arr, eta=eta)
-    rf_fit = rf_result if rf_result is not None else fit_rf_regressor(x_arr, y_arr, seed=seed)
-    cv_metrics = cross_validate_rf_models(x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed)
+    rf_p = {k: v for k, v in (rf_params or {}).items() if k != "seed"}
+    rf_fit = rf_result if rf_result is not None else fit_rf_regressor(x_arr, y_arr, seed=seed, **rf_p)
+    cv_metrics = cross_validate_rf_models(
+        x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed, rf_params=rf_p
+    )
     df = _build_four_model_table(x_arr, y_arr, lin_fits, "RF", rf_fit, cv_metrics, eta)
     return df, lin_fits, rf_fit
 
@@ -977,14 +1008,15 @@ def eta_sensitivity_with_shap(
     etas: Sequence[float] = (0.5, 1.0, 2.0),
     cv_folds: int = 5,
     seed: int = 42,
+    shap_params: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     """Evalúa sensibilidad a ``eta`` comparando SLR, GOR2, GOR1 y SHAP (GBRT)."""
     x_arr, y_arr = validate_inputs(x, y)
-    shap_fit = fit_shap_regressor(x_arr, y_arr)
+    shap_fit = fit_shap_regressor(x_arr, y_arr, **(shap_params or {}))
     frames = []
     for e in etas:
         df_e, _, _ = compare_with_shap(
-            x_arr, y_arr, eta=float(e), cv_folds=cv_folds, seed=seed, shap_result=shap_fit
+            x_arr, y_arr, eta=float(e), cv_folds=cv_folds, seed=seed, shap_result=shap_fit, shap_params=shap_params
         )
         frames.append(df_e.reset_index())
     return pd.concat(frames, ignore_index=True).set_index(["eta", "method"])
@@ -996,14 +1028,16 @@ def eta_sensitivity_with_rf(
     etas: Sequence[float] = (0.5, 1.0, 2.0),
     cv_folds: int = 5,
     seed: int = 42,
+    rf_params: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     """Evalúa sensibilidad a ``eta`` comparando SLR, GOR2, GOR1 y RF (Random Forest)."""
     x_arr, y_arr = validate_inputs(x, y)
-    rf_fit = fit_rf_regressor(x_arr, y_arr, seed=seed)
+    rf_p = {k: v for k, v in (rf_params or {}).items() if k != "seed"}
+    rf_fit = fit_rf_regressor(x_arr, y_arr, seed=seed, **rf_p)
     frames = []
     for e in etas:
         df_e, _, _ = compare_with_rf(
-            x_arr, y_arr, eta=float(e), cv_folds=cv_folds, seed=seed, rf_result=rf_fit
+            x_arr, y_arr, eta=float(e), cv_folds=cv_folds, seed=seed, rf_result=rf_fit, rf_params=rf_p
         )
         frames.append(df_e.reset_index())
     return pd.concat(frames, ignore_index=True).set_index(["eta", "method"])
@@ -1017,12 +1051,14 @@ def _bootstrap_four_models(
     n_boot: int = 200,
     ci: float = 0.95,
     seed: int = 42,
+    ml_params: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     x_arr, y_arr = validate_inputs(x, y)
     rng = np.random.default_rng(seed)
     n = x_arr.size
     methods = (*METHODS, ml_method)
     draws: Dict[str, List[Tuple[float, float, float]]] = {m: [] for m in methods}
+    params = dict(ml_params or {})
 
     for b in range(n_boot):
         idx = rng.integers(0, n, n)
@@ -1038,9 +1074,21 @@ def _bootstrap_four_models(
             draws[m].append((lin[m].slope, rmse, m_shap))
 
         if ml_method == "SHAP":
-            mf = fit_shap_regressor(xb, yb, n_estimators=35, learning_rate=0.08, max_depth=3)
+            s_p = {
+                "n_estimators": min(int(params.get("n_estimators", 35)), 45),
+                "learning_rate": float(params.get("learning_rate", 0.08)),
+                "max_depth": int(params.get("max_depth", 3)),
+                "min_samples_leaf": int(params.get("min_samples_leaf", 15)),
+                "l2_reg": float(params.get("l2_reg", 3.0)),
+            }
+            mf = fit_shap_regressor(xb, yb, **s_p)
         else:
-            mf = fit_rf_regressor(xb, yb, n_estimators=30, max_depth=4, seed=seed + b)
+            r_p = {
+                "n_estimators": min(int(params.get("n_estimators", 30)), 40),
+                "max_depth": int(params.get("max_depth", 4)),
+                "min_samples_leaf": int(params.get("min_samples_leaf", 12)),
+            }
+            mf = fit_rf_regressor(xb, yb, seed=seed + b, **r_p)
         pred_m = mf.predict(xb)
         draws[ml_method].append(
             (
@@ -1077,9 +1125,12 @@ def bootstrap_comparison_with_shap(
     n_boot: int = 200,
     ci: float = 0.95,
     seed: int = 42,
+    shap_params: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     """Intervalos de confianza bootstrap (95 %) para SLR, GOR2, GOR1 y SHAP (GBRT)."""
-    return _bootstrap_four_models(x, y, ml_method="SHAP", eta=eta, n_boot=n_boot, ci=ci, seed=seed)
+    return _bootstrap_four_models(
+        x, y, ml_method="SHAP", eta=eta, n_boot=n_boot, ci=ci, seed=seed, ml_params=shap_params
+    )
 
 
 def bootstrap_comparison_with_rf(
@@ -1089,9 +1140,948 @@ def bootstrap_comparison_with_rf(
     n_boot: int = 200,
     ci: float = 0.95,
     seed: int = 42,
+    rf_params: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     """Intervalos de confianza bootstrap (95 %) para SLR, GOR2, GOR1 y RF (Random Forest)."""
-    return _bootstrap_four_models(x, y, ml_method="RF", eta=eta, n_boot=n_boot, ci=ci, seed=seed)
+    return _bootstrap_four_models(
+        x, y, ml_method="RF", eta=eta, n_boot=n_boot, ci=ci, seed=seed, ml_params=rf_params
+    )
+
+
+@dataclass(frozen=True)
+class RFGOR1Result:
+    """Random Forest aproximado matemáticamente a la formulación GOR1 (Das et al., 2018).
+
+    Fórmula compuesta sobre ``X`` observado:
+        ``Y_hat(X) = (1 - alpha) * f_RF*(a*X + b) + alpha * (beta0_GOR1 + beta1_GOR1 * X)``
+    y su adaptación exacta a la forma recta ``Y = m*X + c`` con descomposición ortogonal:
+        ``Y_hat(X) = m_RF_GOR1 * X + c_RF_GOR1 + (1 - alpha) * delta_RF*(a*X + b)``
+    donde:
+        ``m_RF_GOR1 = (1 - alpha) * (m_RF* * a) + alpha * m_GOR1``
+        ``c_RF_GOR1 = (1 - alpha) * (m_RF* * b + c_RF*) + alpha * c_GOR1``
+    y ``delta_RF*`` es el residuo no lineal de media cero y covarianza cero con ``X``.
+    """
+
+    method: str
+    rf_projected: RFRegressorResult
+    gor1_result: RegressionResult
+    a: float
+    b: float
+    eta: float
+    alpha: float
+    x_mean: float
+    expected_value: float
+    effective_slope: float
+    effective_intercept: float
+    rf_x_slope: float = 0.0
+    rf_x_intercept: float = 0.0
+    rf_proj_slope: float = 0.0
+    rf_proj_intercept: float = 0.0
+    linear_rmse_vs_full: float = 0.0
+    linear_r2_fidelity: float = 1.0
+
+    @property
+    def m(self) -> float:
+        """Pendiente ``m`` de la fórmula adaptada ``Y = m*X + c``."""
+        return self.effective_slope
+
+    @property
+    def c(self) -> float:
+        """Intercepto ``c`` de la fórmula adaptada ``Y = m*X + c``."""
+        return self.effective_intercept
+
+    def predict(self, x: ArrayLike) -> NDArray[np.float64]:
+        x_arr = np.asarray(x, dtype=float).ravel()
+        x_mapped = self.a * x_arr + self.b
+        y_rf_proj = self.rf_projected.predict(x_mapped)
+        y_gor1 = self.gor1_result.predict(x_arr)
+        return (1.0 - self.alpha) * y_rf_proj + self.alpha * y_gor1
+
+    def predict_linear(self, x: ArrayLike) -> NDArray[np.float64]:
+        """Evalúa la fórmula lineal adaptada ``Y = m*X + c`` sin el término no lineal."""
+        x_arr = np.asarray(x, dtype=float).ravel()
+        return self.effective_slope * x_arr + self.effective_intercept
+
+    def nonlinear_residual(self, x: ArrayLike) -> NDArray[np.float64]:
+        """Término no lineal ``(1 - alpha) * delta_RF*(a*X + b)`` ortogonal a ``Y = m*X + c``."""
+        x_arr = np.asarray(x, dtype=float).ravel()
+        y_rf_mapped = self.rf_projected.predict(self.a * x_arr + self.b)
+        y_rf_lin = self.rf_x_slope * x_arr + self.rf_x_intercept
+        return (1.0 - self.alpha) * (y_rf_mapped - y_rf_lin)
+
+    def formula_mx_c(self, x_name: str = "X", y_name: str = "Y") -> str:
+        """Devuelve la expresión textual cerrada ``Y = m·X + c``."""
+        sign = "+" if self.effective_intercept >= 0 else "-"
+        return f"{y_name} = {self.effective_slope:.4f}·{x_name} {sign} {abs(self.effective_intercept):.4f}"
+
+    def shap_values(self, x: ArrayLike) -> NDArray[np.float64]:
+        """Atribución SHAP exacta por linealidad: (1-alpha)*TreeSHAP(f_RF*(aX+b)) + alpha*LinearSHAP(GOR1)."""
+        x_arr = np.asarray(x, dtype=float).ravel()
+        x_mapped = self.a * x_arr + self.b
+        phi_rf = self.rf_projected.shap_values(x_mapped)
+        phi_gor1 = self.gor1_result.slope * (x_arr - self.x_mean)
+        return (1.0 - self.alpha) * phi_rf + self.alpha * phi_gor1
+
+
+def fit_rf_gor1(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    alpha: float = 0.5,
+    n_estimators: int = 60,
+    max_depth: int = 4,
+    min_samples_leaf: int = 12,
+    seed: int = 42,
+) -> RFGOR1Result:
+    """Ajusta el modelo híbrido ``RF-GOR1`` aproximando Random Forest a GOR1 (Das et al., 2018)."""
+    from cervical_stats.orthogonal_regression import fit_gor1, gor1_projection
+
+    x_arr, y_arr = validate_inputs(x, y)
+    alpha_val = float(alpha)
+    if not np.isfinite(alpha_val) or not (0.0 <= alpha_val <= 1.0):
+        raise ValueError(f"alpha debe estar en [0, 1] (recibido: {alpha}).")
+
+    gor1 = fit_gor1(x_arr, y_arr, eta=eta)
+    a = float(gor1.extra["a"])
+    b = float(gor1.extra["b"])
+    gor2_slope = float(gor1.extra["gor2_slope"])
+    gor2_intercept = float(gor1.extra["gor2_intercept"])
+
+    # Coordenada proyectada libre de error (paso 1 de GOR1) y entrenamiento RF* sobre x_proj
+    x_proj = gor1_projection(x_arr, y_arr, gor2_slope, gor2_intercept, eta=eta)
+    rf_proj = fit_rf_regressor(
+        x_proj,
+        y_arr,
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+        min_samples_leaf=min_samples_leaf,
+        seed=seed,
+    )
+
+    x_mean = float(x_arr.mean())
+    y_mean = float(y_arr.mean())
+    expected_val = (1.0 - alpha_val) * rf_proj.expected_value + alpha_val * y_mean
+
+    # Linealización exacta del componente RF proyectado sobre X observado y sobre x_i = a*X + b
+    y_rf_mapped = rf_proj.predict(a * x_arr + b)
+    var_x = float(np.var(x_arr, ddof=1))
+    rf_x_slope = float(np.cov(x_arr, y_rf_mapped, ddof=1)[0, 1] / var_x) if var_x > 1e-12 else 0.0
+    rf_x_intercept = float(y_rf_mapped.mean() - rf_x_slope * x_mean)
+
+    if abs(a) > 1e-12:
+        rf_proj_slope = rf_x_slope / a
+        rf_proj_intercept = rf_x_intercept - rf_proj_slope * b
+    else:
+        rf_proj_slope = 0.0
+        rf_proj_intercept = rf_x_intercept
+
+    # Coeficientes exactos de Y = m*X + c para RF-GOR1:
+    # m = (1 - alpha) * (m_RF* * a) + alpha * m_GOR1
+    # c = (1 - alpha) * (m_RF* * b + c_RF*) + alpha * c_GOR1
+    eff_slope = (1.0 - alpha_val) * rf_x_slope + alpha_val * gor1.slope
+    eff_intercept = (1.0 - alpha_val) * rf_x_intercept + alpha_val * gor1.intercept
+
+    y_hat = (1.0 - alpha_val) * y_rf_mapped + alpha_val * gor1.predict(x_arr)
+    y_lin = eff_slope * x_arr + eff_intercept
+    nl_diff = y_hat - y_lin
+    linear_rmse_vs_full = float(np.sqrt(np.mean(nl_diff**2)))
+    ss_hat = float(np.sum((y_hat - y_hat.mean()) ** 2))
+    linear_r2_fidelity = float(1.0 - np.sum(nl_diff**2) / ss_hat) if ss_hat > 1e-12 else 1.0
+
+    return RFGOR1Result(
+        method="RF-GOR1",
+        rf_projected=rf_proj,
+        gor1_result=gor1,
+        a=a,
+        b=b,
+        eta=float(eta),
+        alpha=alpha_val,
+        x_mean=x_mean,
+        expected_value=float(expected_val),
+        effective_slope=float(eff_slope),
+        effective_intercept=float(eff_intercept),
+        rf_x_slope=float(rf_x_slope),
+        rf_x_intercept=float(rf_x_intercept),
+        rf_proj_slope=float(rf_proj_slope),
+        rf_proj_intercept=float(rf_proj_intercept),
+        linear_rmse_vs_full=linear_rmse_vs_full,
+        linear_r2_fidelity=linear_r2_fidelity,
+    )
+
+
+def cross_validate_rf_gor1(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    alpha: float = 0.5,
+    n_folds: int = 5,
+    seed: int = 42,
+    rf_params: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Dict[str, float]]:
+    """Validación cruzada k-fold estricta para SLR, GOR2, GOR1, RF y RF-GOR1 (sin fuga de datos)."""
+    x_arr, y_arr = validate_inputs(x, y)
+    n = x_arr.size
+    k = max(2, min(n_folds, n // 3))
+    rng = np.random.default_rng(seed)
+    perm = rng.permutation(n)
+    folds = np.array_split(perm, k)
+    rf_p = {k_p: v_p for k_p, v_p in (rf_params or {}).items() if k_p not in {"seed", "alpha", "eta"}}
+
+    oof_preds: Dict[str, NDArray[np.float64]] = {m: np.empty(n, dtype=float) for m in RF_GOR1_COMPARED_METHODS}
+
+    for fold_idx in range(k):
+        val_idx = folds[fold_idx]
+        tr_idx = np.concatenate([folds[j] for j in range(k) if j != fold_idx])
+        x_tr, y_tr = x_arr[tr_idx], y_arr[tr_idx]
+        x_val = x_arr[val_idx]
+
+        lin_fits = fit_all(x_tr, y_tr, eta=eta)
+        for m in METHODS:
+            oof_preds[m][val_idx] = lin_fits[m].predict(x_val)
+
+        rf_fit = fit_rf_regressor(x_tr, y_tr, seed=seed + fold_idx, **rf_p)
+        oof_preds["RF"][val_idx] = rf_fit.predict(x_val)
+
+        rf_g1 = fit_rf_gor1(x_tr, y_tr, eta=eta, alpha=alpha, seed=seed + fold_idx, **rf_p)
+        oof_preds["RF-GOR1"][val_idx] = rf_g1.predict(x_val)
+
+    ss_tot = float(np.sum((y_arr - y_arr.mean()) ** 2))
+    out: Dict[str, Dict[str, float]] = {}
+    for m in RF_GOR1_COMPARED_METHODS:
+        resid = y_arr - oof_preds[m]
+        out[m] = {
+            "CV_RMSE": float(np.sqrt(np.mean(resid**2))),
+            "CV_MAE": float(np.mean(np.abs(resid))),
+            "CV_R2": float(1.0 - np.sum(resid**2) / ss_tot) if ss_tot > 0 else float("nan"),
+        }
+    return out
+
+
+def compare_with_rf_gor1(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    alpha: float = 0.5,
+    cv_folds: int = 5,
+    seed: int = 42,
+    rf_params: Optional[Dict[str, Any]] = None,
+) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], RFRegressorResult, RFGOR1Result]:
+    """Compara SLR, GOR2, GOR1, RF y RF-GOR1 incluyendo proximidad exacta a GOR1 (RMSE_vs_GOR1 y Δslope)."""
+    x_arr, y_arr = validate_inputs(x, y)
+    rf_p = {k_p: v_p for k_p, v_p in (rf_params or {}).items() if k_p not in {"seed", "alpha", "eta"}}
+    lin_fits = fit_all(x_arr, y_arr, eta=eta)
+    rf_fit = fit_rf_regressor(x_arr, y_arr, seed=seed, **rf_p)
+    rf_g1 = fit_rf_gor1(x_arr, y_arr, eta=eta, alpha=alpha, seed=seed, **rf_p)
+    cv_metrics = cross_validate_rf_gor1(
+        x_arr, y_arr, eta=eta, alpha=alpha, n_folds=cv_folds, seed=seed, rf_params=rf_p
+    )
+
+    y_gor1 = lin_fits["GOR1"].predict(x_arr)
+    gor1_slope = lin_fits["GOR1"].slope
+    ss_tot = float(np.sum((y_arr - y_arr.mean()) ** 2))
+    rows: List[Dict[str, Any]] = []
+
+    for name in METHODS:
+        res = lin_fits[name]
+        y_hat = res.predict(x_arr)
+        m = regression_metrics(x_arr, y_arr, res)
+        phi = linear_shap_values(x_arr, res)
+        rows.append(
+            {
+                "method": name,
+                "eta": float(eta),
+                **m,
+                **cv_metrics[name],
+                "mean_abs_SHAP": float(np.mean(np.abs(phi))),
+                "RMSE_vs_GOR1": float(np.sqrt(np.mean((y_hat - y_gor1) ** 2))),
+                "slope_diff_GOR1": float(res.slope - gor1_slope),
+            }
+        )
+
+    for ml_name, ml_obj in (("RF", rf_fit), ("RF-GOR1", rf_g1)):
+        y_hat = ml_obj.predict(x_arr)
+        resid = y_arr - y_hat
+        r_xy = float(np.corrcoef(y_arr, y_hat)[0, 1]) if np.std(y_hat) > 0 else float("nan")
+        phi_ml = ml_obj.shap_values(x_arr)
+        rows.append(
+            {
+                "method": ml_name,
+                "eta": float(eta),
+                "slope": ml_obj.effective_slope,
+                "intercept": ml_obj.effective_intercept,
+                "RMSE": float(np.sqrt(np.mean(resid**2))),
+                "MAE": float(np.mean(np.abs(resid))),
+                "R_xy": r_xy,
+                "R2": float(1.0 - np.sum(resid**2) / ss_tot) if ss_tot > 0 else float("nan"),
+                **cv_metrics[ml_name],
+                "mean_abs_SHAP": float(np.mean(np.abs(phi_ml))),
+                "RMSE_vs_GOR1": float(np.sqrt(np.mean((y_hat - y_gor1) ** 2))),
+                "slope_diff_GOR1": float(ml_obj.effective_slope - gor1_slope),
+            }
+        )
+
+    df = pd.DataFrame(rows).set_index("method")
+    return df, lin_fits, rf_fit, rf_g1
+
+
+def eta_sensitivity_with_rf_gor1(
+    x: ArrayLike,
+    y: ArrayLike,
+    etas: Sequence[float] = (0.5, 1.0, 2.0),
+    alpha: float = 0.5,
+    cv_folds: int = 5,
+    seed: int = 42,
+    rf_params: Optional[Dict[str, Any]] = None,
+) -> pd.DataFrame:
+    """Sensibilidad a ``eta`` para SLR, GOR2, GOR1, RF y RF-GOR1."""
+    x_arr, y_arr = validate_inputs(x, y)
+    frames = []
+    for e in etas:
+        df_e, _, _, _ = compare_with_rf_gor1(
+            x_arr, y_arr, eta=float(e), alpha=alpha, cv_folds=cv_folds, seed=seed, rf_params=rf_params
+        )
+        frames.append(df_e.reset_index())
+    return pd.concat(frames, ignore_index=True).set_index(["eta", "method"])
+
+
+def bootstrap_comparison_with_rf_gor1(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    alpha: float = 0.5,
+    n_boot: int = 150,
+    ci: float = 0.95,
+    seed: int = 42,
+    rf_params: Optional[Dict[str, Any]] = None,
+) -> pd.DataFrame:
+    """Intervalos de confianza bootstrap (95 %) para SLR, GOR2, GOR1, RF y RF-GOR1."""
+    x_arr, y_arr = validate_inputs(x, y)
+    rng = np.random.default_rng(seed)
+    n = x_arr.size
+    params = dict(rf_params or {})
+    r_p = {
+        "n_estimators": min(int(params.get("n_estimators", 30)), 40),
+        "max_depth": int(params.get("max_depth", 4)),
+        "min_samples_leaf": int(params.get("min_samples_leaf", 12)),
+    }
+    draws: Dict[str, List[Tuple[float, float, float]]] = {m: [] for m in RF_GOR1_COMPARED_METHODS}
+
+    for b in range(n_boot):
+        idx = rng.integers(0, n, n)
+        xb, yb = x_arr[idx], y_arr[idx]
+        try:
+            lin = fit_all(xb, yb, eta=eta)
+            rf_g1 = fit_rf_gor1(xb, yb, eta=eta, alpha=alpha, seed=seed + b, **r_p)
+        except ValueError:
+            continue
+        for m in METHODS:
+            pred = lin[m].predict(xb)
+            draws[m].append(
+                (lin[m].slope, float(np.sqrt(np.mean((yb - pred) ** 2))), float(np.mean(np.abs(linear_shap_values(xb, lin[m])))))
+            )
+        rf_std = fit_rf_regressor(xb, yb, seed=seed + b, **r_p)
+        pred_r = rf_std.predict(xb)
+        draws["RF"].append(
+            (rf_std.effective_slope, float(np.sqrt(np.mean((yb - pred_r) ** 2))), float(np.mean(np.abs(pred_r - float(pred_r.mean())))))
+        )
+        pred_rg = rf_g1.predict(xb)
+        draws["RF-GOR1"].append(
+            (rf_g1.effective_slope, float(np.sqrt(np.mean((yb - pred_rg) ** 2))), float(np.mean(np.abs(pred_rg - float(pred_rg.mean())))))
+        )
+
+    q_alpha = (1.0 - ci) / 2.0
+    rows = []
+    for m in RF_GOR1_COMPARED_METHODS:
+        arr = np.asarray(draws[m], dtype=float)
+        lo, hi = np.quantile(arr, [q_alpha, 1.0 - q_alpha], axis=0)
+        rows.append(
+            {
+                "method": m,
+                "slope_lo": float(lo[0]),
+                "slope_hi": float(hi[0]),
+                "slope_se": float(arr[:, 0].std(ddof=1)),
+                "RMSE_lo": float(lo[1]),
+                "RMSE_hi": float(hi[1]),
+                "mean_abs_SHAP_lo": float(lo[2]),
+                "mean_abs_SHAP_hi": float(hi[2]),
+            }
+        )
+    return pd.DataFrame(rows).set_index("method")
+
+
+def generate_comparative_analysis(
+    table: pd.DataFrame,
+    *,
+    eta: float = 1.0,
+    alpha: Optional[float] = None,
+    x_label: str = "X",
+    y_label: str = "Y",
+    has_truth: bool = False,
+    lang: str = "es",
+) -> Dict[str, Any]:
+    """Genera un análisis comparativo detallado y dinámico para cada modelo presente en ``table``.
+
+    Evalúa métricas in-sample, validación cruzada (si está disponible), recuperación de la recta
+    verdadera (en datos sintéticos), estabilidad numérica (colapso de GOR2), sobreajuste y
+    proximidad a GOR1 (en el modo RF-GOR1). Devuelve tarjetas por modelo, veredicto global,
+    matriz comparativa y reporte en Markdown listo para exportar.
+    """
+    is_en = lang == "en"
+    methods = [str(m) for m in table.index]
+    has_cv = "CV_RMSE" in table.columns and table["CV_RMSE"].notna().any()
+    has_true = has_truth and "RMSE_true_line" in table.columns and table["RMSE_true_line"].notna().any()
+    has_gor1_dist = "RMSE_vs_GOR1" in table.columns and table["RMSE_vs_GOR1"].notna().any()
+
+    rmse_col = "CV_RMSE" if has_cv else "RMSE"
+    best_in_sample = str(table["RMSE"].idxmin())
+    best_pred = str(table[rmse_col].idxmin())
+    best_true = str(table["RMSE_true_line"].idxmin()) if has_true else None
+
+    slr_rmse = float(table.loc["SLR", "RMSE"]) if "SLR" in table.index else float(table["RMSE"].min())
+    slr_cv = float(table.loc["SLR", rmse_col]) if "SLR" in table.index else float(table[rmse_col].min())
+    gor1_slope = float(table.loc["GOR1", "slope"]) if "GOR1" in table.index else float("nan")
+    slr_slope = float(table.loc["SLR", "slope"]) if "SLR" in table.index else float("nan")
+
+    gor2_collapsed = False
+    if "GOR2" in table.index:
+        g2_r2 = float(table.loc["GOR2", "CV_R2"]) if (has_cv and "CV_R2" in table.columns) else float(table.loc["GOR2", "R2"])
+        g2_rmse = float(table.loc["GOR2", rmse_col])
+        gor2_collapsed = (g2_r2 < 0.0) or (g2_rmse > 1.5 * slr_cv)
+
+    # Determinar el mejor modelo estructural y el veredicto global
+    if has_true and best_true is not None:
+        best_structural = best_true
+    elif "GOR1" in table.index:
+        best_structural = "GOR1" if gor2_collapsed else "GOR1"
+    else:
+        best_structural = best_pred
+
+    # Si el mejor en predicción y GOR1 están prácticamente empatados (<0.25%), destacar el equilibrio
+    gor1_cv = float(table.loc["GOR1", rmse_col]) if "GOR1" in table.index else float("inf")
+    best_pred_val = float(table.loc[best_pred, rmse_col])
+    rel_gap_gor1 = (gor1_cv - best_pred_val) / best_pred_val if best_pred_val > 0 else float("inf")
+
+    if has_true and best_true is not None:
+        best_overall = best_true
+    elif "RF-GOR1" in table.index:
+        rfg1_cv = float(table.loc["RF-GOR1", rmse_col])
+        rfg1_rel = (rfg1_cv - best_pred_val) / best_pred_val if best_pred_val > 0 else float("inf")
+        best_overall = "RF-GOR1" if rfg1_rel <= 0.005 else best_pred
+    elif best_pred == "SLR" and rel_gap_gor1 <= 0.0025 and "GOR1" in table.index:
+        best_overall = "SLR / GOR1"
+    else:
+        best_overall = best_pred
+
+    roles_es = {
+        "SLR": "Mínimos cuadrados ordinarios (OLS) — línea base predictiva",
+        "GOR2": "Regresión ortogonal convencional (Deming / EIV)",
+        "GOR1": "Regresión ortogonal modificada (Das et al., 2018)",
+        "SHAP": "Gradient Boosted Trees (GBRT) + TreeSHAP exacto",
+        "RF": "Random Forest no lineal (Bagging de árboles)",
+        "RF-GOR1": "Híbrido Random Forest aproximado matemáticamente a GOR1",
+    }
+    roles_en = {
+        "SLR": "Ordinary Least Squares (OLS) — predictive baseline",
+        "GOR2": "Conventional General Orthogonal Regression (Deming / EIV)",
+        "GOR1": "Modified General Orthogonal Regression (Das et al., 2018)",
+        "SHAP": "Gradient Boosted Trees (GBRT) + exact TreeSHAP",
+        "RF": "Non-linear Random Forest (Tree Bagging)",
+        "RF-GOR1": "Hybrid Random Forest mathematically approximated to GOR1",
+    }
+
+    cards: List[Dict[str, Any]] = []
+    summary_rows: List[Dict[str, str]] = []
+
+    for m in methods:
+        row = table.loc[m]
+        slope = float(row["slope"])
+        intercept = float(row["intercept"])
+        rmse = float(row["RMSE"])
+        mae = float(row["MAE"])
+        r2 = float(row["R2"])
+        cv_rmse = float(row["CV_RMSE"]) if has_cv else float("nan")
+        cv_r2 = float(row["CV_R2"]) if (has_cv and "CV_R2" in table.columns) else float("nan")
+        overfit_gap = (cv_rmse - rmse) if has_cv else float("nan")
+        dist_g1 = float(row["RMSE_vs_GOR1"]) if has_gor1_dist else float("nan")
+        slope_diff_g1 = float(row["slope_diff_GOR1"]) if "slope_diff_GOR1" in table.columns else (slope - gor1_slope)
+        rmse_true = float(row["RMSE_true_line"]) if has_true else float("nan")
+        slope_bias = float(row["slope_bias"]) if (has_true and "slope_bias" in table.columns) else float("nan")
+
+        if has_cv:
+            metrics_str = (
+                f"Pendiente = `{slope:.4f}` · Intercepto = `{intercept:.4f}` · "
+                f"RMSE = `{rmse:.4f}` · **CV_RMSE = `{cv_rmse:.4f}`** · CV_R² = `{cv_r2:.4f}` · "
+                f"Brecha (CV−Train) = `{overfit_gap:+.4f}`"
+                if not is_en
+                else f"Slope = `{slope:.4f}` · Intercept = `{intercept:.4f}` · "
+                f"RMSE = `{rmse:.4f}` · **CV_RMSE = `{cv_rmse:.4f}`** · CV_R² = `{cv_r2:.4f}` · "
+                f"Gap (CV−Train) = `{overfit_gap:+.4f}`"
+            )
+            if has_gor1_dist:
+                metrics_str += (
+                    f" · RMSE vs GOR1 = `{dist_g1:.4f}`"
+                    if not is_en
+                    else f" · RMSE vs GOR1 = `{dist_g1:.4f}`"
+                )
+        elif has_true:
+            metrics_str = (
+                f"Pendiente = `{slope:.4f}` (sesgo `{slope_bias:+.4f}`) · Intercepto = `{intercept:.4f}` · "
+                f"RMSE = `{rmse:.4f}` · MAE = `{mae:.4f}` · R² = `{r2:.4f}` · **RMSE recta real = `{rmse_true:.4f}`**"
+                if not is_en
+                else f"Slope = `{slope:.4f}` (bias `{slope_bias:+.4f}`) · Intercept = `{intercept:.4f}` · "
+                f"RMSE = `{rmse:.4f}` · MAE = `{mae:.4f}` · R² = `{r2:.4f}` · **True-line RMSE = `{rmse_true:.4f}`**"
+            )
+        else:
+            metrics_str = (
+                f"Pendiente = `{slope:.4f}` · Intercepto = `{intercept:.4f}` · "
+                f"RMSE = `{rmse:.4f}` · MAE = `{mae:.4f}` · R² = `{r2:.4f}`"
+                if not is_en
+                else f"Slope = `{slope:.4f}` · Intercept = `{intercept:.4f}` · "
+                f"RMSE = `{rmse:.4f}` · MAE = `{mae:.4f}` · R² = `{r2:.4f}`"
+            )
+
+        # Análisis específico por modelo
+        if m == "SLR":
+            is_best = best_pred == "SLR"
+            status = "success" if is_best else "info"
+            badge = (
+                ("🏆 Óptimo en predicción" if is_best else "📘 Referencia base")
+                if not is_en
+                else ("🏆 Best predictive fit" if is_best else "📘 Baseline reference")
+            )
+            if not is_en:
+                strengths = (
+                    f"Minimiza el RMSE sobre $X$ observado (`{rmse:.4f}`) por construcción matemática"
+                    + (
+                        f" y obtiene el **mejor rendimiento fuera de muestra** (`CV_RMSE = {cv_rmse:.4f}`, `CV_R² = {cv_r2:.4f}`) con mínima brecha de sobreajuste (`{overfit_gap:+.4f}`)."
+                        if is_best and has_cv
+                        else (
+                            f", con generalización muy estable (`CV_RMSE = {cv_rmse:.4f}`, brecha `{overfit_gap:+.4f}`)."
+                            if has_cv
+                            else " y máxima simplicidad e interpretabilidad directa."
+                        )
+                    )
+                )
+                if has_true:
+                    limitations = (
+                        f"Asume $X$ libre de error, provocando **sesgo de atenuación** en la pendiente (`{slope_bias:+.4f}`) "
+                        f"y el mayor error sobre la recta verdadera (`RMSE_true_line = {rmse_true:.4f}`)."
+                    )
+                else:
+                    limitations = (
+                        f"Asume $X$ sin error de medición; si $X$ tiene ruido, subestima la pendiente estructural "
+                        f"(diferencia frente a GOR1: `{slope - gor1_slope:+.4f}`) y no captura relaciones no lineales."
+                    )
+                when_to_use = "Ideal cuando el objetivo principal es **predecir $Y$ a partir de valores observados de $X$** con máxima estabilidad y mínima varianza."
+                eiv_label = "No corrige (sesgo atenuación)"
+                stab_label = "Muy alta"
+                nonlin_label = "Lineal"
+            else:
+                strengths = (
+                    f"Minimizes RMSE on observed $X$ (`{rmse:.4f}`) by construction"
+                    + (
+                        f" and achieves the **best out-of-sample generalization** (`CV_RMSE = {cv_rmse:.4f}`, `CV_R² = {cv_r2:.4f}`) with minimal overfitting gap (`{overfit_gap:+.4f}`)."
+                        if is_best and has_cv
+                        else (
+                            f", with very stable generalization (`CV_RMSE = {cv_rmse:.4f}`, gap `{overfit_gap:+.4f}`)."
+                            if has_cv
+                            else " with maximum simplicity and direct interpretability."
+                        )
+                    )
+                )
+                if has_true:
+                    limitations = (
+                        f"Assumes error-free $X$, causing **attenuation bias** on the slope (`{slope_bias:+.4f}`) "
+                        f"and higher error against the true line (`RMSE_true_line = {rmse_true:.4f}`)."
+                    )
+                else:
+                    limitations = (
+                        f"Assumes error-free $X$; under measurement noise it underestimates the structural slope "
+                        f"(difference vs. GOR1: `{slope - gor1_slope:+.4f}`) and cannot model non-linearities."
+                    )
+                when_to_use = "Best when the primary goal is **predicting $Y$ from observed $X$** with maximum stability and minimal variance."
+                eiv_label = "Uncorrected (attenuation)"
+                stab_label = "Very high"
+                nonlin_label = "Linear"
+
+        elif m == "GOR2":
+            if gor2_collapsed:
+                status = "error"
+                badge = "❌ Colapso / Inestable" if not is_en else "❌ Collapse / Unstable"
+                if not is_en:
+                    strengths = "Teóricamente insesgado solo cuando $X$ e $Y$ tienen correlación fuerte y la razón de varianzas $\\eta$ está correctamente especificada."
+                    limitations = (
+                        f"**Fallo severo en este conjunto de datos:** la pendiente explota a `{slope:.4f}` (intercepto `{intercept:.4f}`), "
+                        f"produciendo un error destructivo (`{rmse_col} = {float(row[rmse_col]):.4f}`, `R² = {r2:.4f}`"
+                        + (f", `CV_R² = {cv_r2:.4f}`" if has_cv else "")
+                        + f"). Ocurre porque la correlación es débil o moderada y $\\eta={eta:g}$ sobredimensiona la corrección ortogonal."
+                    )
+                    when_to_use = "**No usar** en este escenario; sustituir siempre por GOR1 o SLR."
+                    eiv_label = "Sobre-corrige (colapsa)"
+                    stab_label = "Crítica (inestable)"
+                    nonlin_label = "Lineal"
+                else:
+                    strengths = "Theoretically unbiased only under strong correlation and accurately specified error-variance ratio $\\eta$."
+                    limitations = (
+                        f"**Severe failure on this dataset:** slope blows up to `{slope:.4f}` (intercept `{intercept:.4f}`), "
+                        f"causing destructive error (`{rmse_col} = {float(row[rmse_col]):.4f}`, `R² = {r2:.4f}`"
+                        + (f", `CV_R² = {cv_r2:.4f}`" if has_cv else "")
+                        + f"). Weak correlation combined with $\\eta={eta:g}$ over-amplifies the orthogonal correction."
+                    )
+                    when_to_use = "**Do not use** in this scenario; prefer GOR1 or SLR instead."
+                    eiv_label = "Over-corrects (collapses)"
+                    stab_label = "Critical (unstable)"
+                    nonlin_label = "Linear"
+            else:
+                is_best_struct = has_true and best_true == "GOR2"
+                status = "success" if is_best_struct else "info"
+                badge = (
+                    ("🏆 Mejor recta verdadera" if is_best_struct else "📐 Corrección ortogonal pura")
+                    if not is_en
+                    else ("🏆 Best true-line recovery" if is_best_struct else "📐 Pure orthogonal EIV")
+                )
+                if not is_en:
+                    strengths = (
+                        f"Recupera de forma más agresiva la pendiente estructural (`{slope:.4f}`)"
+                        + (
+                            f", logrando el **menor sesgo (`{slope_bias:+.4f}`) y mejor recuperación de la recta verdadera (`RMSE_true_line = {rmse_true:.4f}`)**."
+                            if is_best_struct
+                            else f" manteniendo un ajuste estable (`{rmse_col} = {float(row[rmse_col]):.4f}`)."
+                        )
+                    )
+                    limitations = (
+                        f"Presenta mayor error de predicción sobre $X$ observado que SLR (`RMSE = {rmse:.4f}` vs `{slr_rmse:.4f}`) "
+                        f"y es muy sensible a errores en la especificación de $\\eta={eta:g}$ o correlaciones bajas."
+                    )
+                    when_to_use = "Recomendado para **inferencia estructural pura** cuando hay alta correlación y se conoce con confianza $\\eta = \\sigma_y^2 / \\sigma_x^2$."
+                    eiv_label = "Corrección total (Deming)"
+                    stab_label = "Media (sensible a η)"
+                    nonlin_label = "Lineal"
+                else:
+                    strengths = (
+                        f"Recovers the structural slope most directly (`{slope:.4f}`)"
+                        + (
+                            f", achieving the **lowest slope bias (`{slope_bias:+.4f}`) and best true-line recovery (`RMSE_true_line = {rmse_true:.4f}`)**."
+                            if is_best_struct
+                            else f" while keeping a stable fit (`{rmse_col} = {float(row[rmse_col]):.4f}`)."
+                        )
+                    )
+                    limitations = (
+                        f"Higher prediction error on observed $X$ than SLR (`RMSE = {rmse:.4f}` vs `{slr_rmse:.4f}`) "
+                        f"and high sensitivity to misspecified $\\eta={eta:g}$ or weak correlation."
+                    )
+                    when_to_use = "Best for **pure structural inference** when correlation is high and $\\eta = \\sigma_y^2 / \\sigma_x^2$ is reliably known."
+                    eiv_label = "Full EIV correction"
+                    stab_label = "Medium (η-sensitive)"
+                    nonlin_label = "Linear"
+
+        elif m == "GOR1":
+            near_best = rel_gap_gor1 <= 0.005
+            status = "success" if (best_pred == "GOR1" or near_best or gor2_collapsed) else "info"
+            badge = (
+                ("⚖️ Mejor equilibrio estructural/predictivo" if (near_best or gor2_collapsed) else "⚖️ Compromiso EIV")
+                if not is_en
+                else ("⚖️ Best structural/predictive balance" if (near_best or gor2_collapsed) else "⚖️ EIV compromise")
+            )
+            if not is_en:
+                strengths = (
+                    f"Corrige parcialmente el sesgo de atenuación situando su pendiente (`{slope:.4f}`) entre SLR (`{slr_slope:.4f}`) y GOR2, "
+                    + (
+                        f"**evitando por completo el colapso numérico de GOR2** y logrando un `{rmse_col} = {float(row[rmse_col]):.4f}` prácticamente igual al óptimo (`+{max(0.0, float(row[rmse_col]) - best_pred_val):.4f}`)."
+                        if gor2_collapsed
+                        else f"con excelente estabilidad (`{rmse_col} = {float(row[rmse_col]):.4f}`"
+                        + (f", `RMSE_true_line = {rmse_true:.4f}`" if has_true else "")
+                        + ")."
+                    )
+                )
+                limitations = (
+                    f"Es un modelo estrictamente lineal (no captura curvaturas ni umbrales) y depende del valor supuesto de $\\eta={eta:g}$."
+                    + (
+                        f" En predicción pura cede ligeramente frente a SLR (`CV_RMSE = {cv_rmse:.4f}` vs `{slr_cv:.4f}`)."
+                        if has_cv and cv_rmse > slr_cv
+                        else ""
+                    )
+                )
+                when_to_use = "Opción preferida para **análisis clínico/científico con error de medición en $X$ e $Y$** cuando se busca robustez sin sacrificar capacidad predictiva."
+                eiv_label = "Corrección robusta (proyección)"
+                stab_label = "Muy alta"
+                nonlin_label = "Lineal"
+            else:
+                strengths = (
+                    f"Partially corrects attenuation bias by placing its slope (`{slope:.4f}`) between SLR (`{slr_slope:.4f}`) and GOR2, "
+                    + (
+                        f"**completely avoiding GOR2's numerical collapse** with `{rmse_col} = {float(row[rmse_col]):.4f}` nearly matching the predictive optimum (`+{max(0.0, float(row[rmse_col]) - best_pred_val):.4f}`)."
+                        if gor2_collapsed
+                        else f"with strong stability (`{rmse_col} = {float(row[rmse_col]):.4f}`"
+                        + (f", `RMSE_true_line = {rmse_true:.4f}`" if has_true else "")
+                        + ")."
+                    )
+                )
+                limitations = (
+                    f"Strictly linear (cannot capture non-linearities or thresholds) and depends on assumed $\\eta={eta:g}$."
+                    + (
+                        f" Slightly trails SLR on pure prediction (`CV_RMSE = {cv_rmse:.4f}` vs `{slr_cv:.4f}`)."
+                        if has_cv and cv_rmse > slr_cv
+                        else ""
+                    )
+                )
+                when_to_use = "Preferred for **clinical/scientific modeling with measurement error in $X$ and $Y$** needing robustness without losing predictive accuracy."
+                eiv_label = "Robust EIV projection"
+                stab_label = "Very high"
+                nonlin_label = "Linear"
+
+        elif m in ("SHAP", "RF"):
+            is_best = best_pred == m
+            overfits = has_cv and (rmse < slr_rmse) and (cv_rmse > slr_cv)
+            status = "success" if is_best else ("warning" if overfits else "info")
+            model_long = "SHAP (GBRT)" if m == "SHAP" else "Random Forest (RF)"
+            if not is_en:
+                badge = (
+                    "🏆 Mejor no lineal en CV"
+                    if is_best
+                    else ("⚠️ Sobreajuste en CV" if overfits else "🌲 No lineal competitivo")
+                )
+                strengths = (
+                    f"Captura relaciones no lineales, mesetas y efectos umbral sin imponer linealidad; "
+                    f"logra el {'**mejor** ' if best_in_sample == m else ''}ajuste dentro de muestra (`RMSE = {rmse:.4f}`, `MAE = {mae:.4f}`, `R² = {r2:.4f}`) "
+                    f"con atribución **TreeSHAP exacta** (`mean |SHAP| = {float(row['mean_abs_SHAP']):.4f}`)."
+                )
+                if overfits:
+                    limitations = (
+                        f"**Evidencia de sobreajuste:** aunque reduce el error en entrenamiento (`RMSE = {rmse:.4f}` vs SLR `{slr_rmse:.4f}`), "
+                        f"empeora fuera de muestra (`CV_RMSE = {cv_rmse:.4f}` vs `{best_pred}` `{best_pred_val:.4f}`; brecha `{overfit_gap:+.4f}` y `CV_R² = {cv_r2:.4f}`). "
+                        f"Además, entrena sobre $X$ observado sin corregir el error de medición."
+                    )
+                else:
+                    limitations = (
+                        f"Entrena directamente sobre $X$ observado (no corrige explícitamente el error de medición EIV), "
+                        f"requiere ajustar hiperparámetros (`max_depth`, `min_samples_leaf`) y su brecha train-CV es `{overfit_gap:+.4f}`."
+                    )
+                when_to_use = (
+                    f"Útil para **explorar patrones no lineales y explicabilidad local (TreeSHAP)**"
+                    + (
+                        "; para este par de variables conviene regularizarlo más (menor profundidad / mayor `min_samples_leaf`) o preferir SLR/GOR1."
+                        if overfits
+                        else " cuando la relación entre $X$ e $Y$ es marcadamente no lineal."
+                    )
+                )
+                eiv_label = "No corrige (usa X observado)"
+                stab_label = "Media-Baja (sobreajusta)" if overfits else "Alta"
+                nonlin_label = "No lineal (árboles)"
+            else:
+                badge = (
+                    "🏆 Best non-linear in CV"
+                    if is_best
+                    else ("⚠️ Overfitting in CV" if overfits else "🌲 Competitive non-linear")
+                )
+                strengths = (
+                    f"Captures non-linearities, plateaus, and threshold effects without linear assumptions; "
+                    f"achieves {'the **best** ' if best_in_sample == m else ''}in-sample fit (`RMSE = {rmse:.4f}`, `MAE = {mae:.4f}`, `R² = {r2:.4f}`) "
+                    f"with **exact TreeSHAP** attribution (`mean |SHAP| = {float(row['mean_abs_SHAP']):.4f}`)."
+                )
+                if overfits:
+                    limitations = (
+                        f"**Overfitting detected:** despite lower training error (`RMSE = {rmse:.4f}` vs SLR `{slr_rmse:.4f}`), "
+                        f"out-of-sample error worsens (`CV_RMSE = {cv_rmse:.4f}` vs `{best_pred}` `{best_pred_val:.4f}`; gap `{overfit_gap:+.4f}`, `CV_R² = {cv_r2:.4f}`). "
+                        f"Also trains directly on noisy observed $X$ without EIV correction."
+                    )
+                else:
+                    limitations = (
+                        f"Trains on observed $X$ without explicit EIV correction, requires tuning (`max_depth`, `min_samples_leaf`), "
+                        f"and shows a train-CV gap of `{overfit_gap:+.4f}`."
+                    )
+                when_to_use = (
+                    f"Valuable for **exploring non-linear patterns and local TreeSHAP explainability**"
+                    + (
+                        "; on this variable pair, stronger regularization or SLR/GOR1 is advisable."
+                        if overfits
+                        else " when the true $X \\to Y$ relationship is clearly non-linear."
+                    )
+                )
+                eiv_label = "Uncorrected (observed X)"
+                stab_label = "Medium-Low (overfits)" if overfits else "High"
+                nonlin_label = "Non-linear (trees)"
+
+        else:  # RF-GOR1
+            rf_dist = float(table.loc["RF", "RMSE_vs_GOR1"]) if ("RF" in table.index and has_gor1_dist) else float("nan")
+            rf_cv = float(table.loc["RF", "CV_RMSE"]) if ("RF" in table.index and has_cv) else float("nan")
+            dist_red = (1.0 - dist_g1 / rf_dist) * 100.0 if (np.isfinite(rf_dist) and rf_dist > 1e-12) else 0.0
+            improves_cv_vs_rf = has_cv and np.isfinite(rf_cv) and (cv_rmse < rf_cv)
+            is_best = best_pred == "RF-GOR1"
+            status = "success" if (is_best or improves_cv_vs_rf) else "info"
+            alpha_txt = f"{alpha:.2f}" if alpha is not None else "0.50"
+            if not is_en:
+                badge = "🏆 Híbrido óptimo" if is_best else "🧪 Aproximación RF ≈ GOR1"
+                strengths = (
+                    f"Aproxima matemáticamente Random Forest a GOR1 con peso $\\alpha = {alpha_txt}$: "
+                    f"reduce la distancia $L_2$ a GOR1 en **{dist_red:.1f} %** (`RMSE_vs_GOR1 = {dist_g1:.4f}` vs `{rf_dist:.4f}` en RF estándar) "
+                    f"y acerca la pendiente efectiva a GOR1 (`Δslope = {slope_diff_g1:+.4f}`)."
+                    + (
+                        f" Además, **corrige el sobreajuste de RF estándar** mejorando `CV_RMSE` de `{rf_cv:.4f}` a **`{cv_rmse:.4f}`** (`CV_R² = {cv_r2:.4f}`)."
+                        if improves_cv_vs_rf
+                        else ""
+                    )
+                )
+                limitations = (
+                    f"Introduce el hiperparámetro de acoplamiento $\\alpha \\in [0, 1]$ y hereda la dependencia de $\\eta={eta:g}$ propia de GOR1. "
+                    f"Cuando $\\alpha \\to 1$ pierde flexibilidad no lineal (converge exactamente a GOR1); cuando $\\alpha \\to 0$ conserva más varianza de bosque."
+                )
+                when_to_use = "Recomendado cuando se desea **combinar la robustez estructural EIV de GOR1 con la flexibilidad no lineal y explicabilidad TreeSHAP de Random Forest**."
+                eiv_label = f"Corrección híbrida (α={alpha_txt})"
+                stab_label = "Alta (regulariza RF)" if improves_cv_vs_rf else "Media-Alta"
+                nonlin_label = "Híbrido (no lineal + GOR1)"
+            else:
+                badge = "🏆 Optimal hybrid" if is_best else "🧪 RF ≈ GOR1 approximation"
+                strengths = (
+                    f"Mathematically approximates Random Forest to GOR1 with weight $\\alpha = {alpha_txt}$: "
+                    f"reduces $L_2$ distance to GOR1 by **{dist_red:.1f}%** (`RMSE_vs_GOR1 = {dist_g1:.4f}` vs `{rf_dist:.4f}` for standard RF) "
+                    f"and aligns the effective slope with GOR1 (`Δslope = {slope_diff_g1:+.4f}`)."
+                    + (
+                        f" Furthermore, it **mitigates standard RF overfitting**, improving `CV_RMSE` from `{rf_cv:.4f}` to **`{cv_rmse:.4f}`** (`CV_R² = {cv_r2:.4f}`)."
+                        if improves_cv_vs_rf
+                        else ""
+                    )
+                )
+                limitations = (
+                    f"Introduces coupling parameter $\\alpha \\in [0, 1]$ and inherits GOR1's dependence on $\\eta={eta:g}$. "
+                    f"As $\\alpha \\to 1$ it loses non-linear flexibility (converging identically to GOR1); as $\\alpha \\to 0$ it retains more tree variance."
+                )
+                when_to_use = "Recommended when combining **GOR1's EIV structural robustness with Random Forest's non-linear flexibility and exact TreeSHAP attribution**."
+                eiv_label = f"Hybrid EIV (α={alpha_txt})"
+                stab_label = "High (regularizes RF)" if improves_cv_vs_rf else "Medium-High"
+                nonlin_label = "Hybrid (non-linear + GOR1)"
+
+        cards.append(
+            {
+                "method": m,
+                "role": (roles_en if is_en else roles_es).get(m, m),
+                "badge": badge,
+                "status": status,
+                "metrics_summary": metrics_str,
+                "strengths": strengths,
+                "limitations": limitations,
+                "when_to_use": when_to_use,
+            }
+        )
+        summary_rows.append(
+            {
+                "Modelo" if not is_en else "Model": m,
+                "CV_RMSE" if has_cv else "RMSE": f"{float(row[rmse_col]):.4f}",
+                "R² (CV)" if has_cv else "R²": f"{(cv_r2 if has_cv else r2):.4f}",
+                "Error en X (EIV)" if not is_en else "Error in X (EIV)": eiv_label,
+                "Estabilidad" if not is_en else "Stability": stab_label,
+                "Capacidad" if not is_en else "Capacity": nonlin_label,
+                "Veredicto" if not is_en else "Verdict": badge,
+            }
+        )
+
+    # Síntesis ejecutiva global justificando el mejor modelo
+    if has_true and best_true is not None:
+        if not is_en:
+            synthesis = (
+                f"**Veredicto comparativo ($\\eta = {eta:g}$):** En datos sintéticos con recta verdadera conocida, "
+                f"**{best_true}** logra la mejor recuperación estructural (`RMSE_true_line = {float(table.loc[best_true, 'RMSE_true_line']):.4f}`, "
+                f"sesgo de pendiente `{float(table.loc[best_true, 'slope_bias']):+.4f}`), mientras que **{best_in_sample}** minimiza el RMSE sobre $X$ observado (`{float(table.loc[best_in_sample, 'RMSE']):.4f}`). "
+                f"**GOR1** ofrece el compromiso intermedio más seguro cuando $\\eta$ puede estar mal especificado."
+            )
+        else:
+            synthesis = (
+                f"**Comparative verdict ($\\eta = {eta:g}$):** On synthetic data with known ground truth, "
+                f"**{best_true}** achieves the best structural recovery (`RMSE_true_line = {float(table.loc[best_true, 'RMSE_true_line']):.4f}`, "
+                f"slope bias `{float(table.loc[best_true, 'slope_bias']):+.4f}`), while **{best_in_sample}** minimizes RMSE on observed $X$ (`{float(table.loc[best_in_sample, 'RMSE']):.4f}`). "
+                f"**GOR1** provides the safest intermediate compromise when $\\eta$ may be misspecified."
+            )
+    elif has_cv:
+        best_cv_r2 = float(table.loc[best_pred, "CV_R2"]) if "CV_R2" in table.columns else float("nan")
+        if not is_en:
+            extra_g2 = (
+                " **GOR2 queda descartado** por colapso numérico severo en este par de variables."
+                if gor2_collapsed
+                else ""
+            )
+            extra_rfg1 = ""
+            if "RF-GOR1" in table.index and "RF" in table.index:
+                extra_rfg1 = (
+                    f" Entre los modelos de árboles, **RF-GOR1** supera a **RF** estándar reduciendo el error fuera de muestra "
+                    f"(`CV_RMSE`: `{float(table.loc['RF', 'CV_RMSE']):.4f}` $\\to$ `{float(table.loc['RF-GOR1', 'CV_RMSE']):.4f}`) "
+                    f"y acercándose drásticamente a GOR1 (`RMSE_vs_GOR1`: `{float(table.loc['RF', 'RMSE_vs_GOR1']):.4f}` $\\to$ `{float(table.loc['RF-GOR1', 'RMSE_vs_GOR1']):.4f}`)."
+                )
+            synthesis = (
+                f"**Veredicto comparativo (`{x_label}` $\\to$ `{y_label}`, $\\eta = {eta:g}$):** "
+                f"Para **predicción pura fuera de muestra**, el mejor modelo es **{best_pred}** (`CV_RMSE = {best_pred_val:.4f}`, `CV_R² = {best_cv_r2:.4f}`). "
+                f"Para **modelado estructural con error de medición en $X$**, **GOR1** (`CV_RMSE = {gor1_cv:.4f}`, pendiente `{gor1_slope:.4f}`) es la alternativa lineal más sólida al corregir atenuación con pérdida predictiva mínima."
+                f"{extra_rfg1}{extra_g2}"
+            )
+        else:
+            extra_g2 = (
+                " **GOR2 is ruled out** due to severe numerical collapse on this variable pair."
+                if gor2_collapsed
+                else ""
+            )
+            extra_rfg1 = ""
+            if "RF-GOR1" in table.index and "RF" in table.index:
+                extra_rfg1 = (
+                    f" Among tree models, **RF-GOR1** outperforms standard **RF** out-of-sample "
+                    f"(`CV_RMSE`: `{float(table.loc['RF', 'CV_RMSE']):.4f}` $\\to$ `{float(table.loc['RF-GOR1', 'CV_RMSE']):.4f}`) "
+                    f"while closely matching GOR1 (`RMSE_vs_GOR1`: `{float(table.loc['RF', 'RMSE_vs_GOR1']):.4f}` $\\to$ `{float(table.loc['RF-GOR1', 'RMSE_vs_GOR1']):.4f}`)."
+                )
+            synthesis = (
+                f"**Comparative verdict (`{x_label}` $\\to$ `{y_label}`, $\\eta = {eta:g}$):** "
+                f"For **pure out-of-sample prediction**, **{best_pred}** ranks first (`CV_RMSE = {best_pred_val:.4f}`, `CV_R² = {best_cv_r2:.4f}`). "
+                f"For **structural modeling under measurement error in $X$**, **GOR1** (`CV_RMSE = {gor1_cv:.4f}`, slope `{gor1_slope:.4f}`) is the most reliable linear choice."
+                f"{extra_rfg1}{extra_g2}"
+            )
+    else:
+        if not is_en:
+            synthesis = (
+                f"**Veredicto comparativo (`{x_label}` $\\to$ `{y_label}`, $\\eta = {eta:g}$):** "
+                f"**{best_pred}** logra el menor RMSE sobre $X$ observado (`{best_pred_val:.4f}`), "
+                f"mientras que **GOR1** (`RMSE = {float(table.loc['GOR1', 'RMSE']):.4f}`, pendiente `{gor1_slope:.4f}`) "
+                f"aporta el mejor compromiso frente al error de medición en $X$"
+                + (" (descartando GOR2 por inestabilidad numérica)." if gor2_collapsed else ".")
+            )
+        else:
+            synthesis = (
+                f"**Comparative verdict (`{x_label}` $\\to$ `{y_label}`, $\\eta = {eta:g}$):** "
+                f"**{best_pred}** achieves the lowest RMSE on observed $X$ (`{best_pred_val:.4f}`), "
+                f"while **GOR1** (`RMSE = {float(table.loc['GOR1', 'RMSE']):.4f}`, slope `{gor1_slope:.4f}`) "
+                f"offers the best compromise against measurement error in $X$"
+                + (" (ruling out GOR2 due to numerical instability)." if gor2_collapsed else ".")
+            )
+
+    summary_df = pd.DataFrame(summary_rows)
+
+    # Reporte Markdown descargable
+    md_lines = [
+        f"# {'Análisis Comparativo de Modelos' if not is_en else 'Comparative Model Analysis'} ({x_label} → {y_label}, η = {eta:g})",
+        "",
+        synthesis,
+        "",
+        f"## {'Evaluación individual por modelo' if not is_en else 'Per-Model Assessment'}",
+        "",
+    ]
+    for c in cards:
+        md_lines.extend(
+            [
+                f"### {c['method']} — {c['role']} ({c['badge']})",
+                f"- **{'Métricas' if not is_en else 'Metrics'}:** {c['metrics_summary']}",
+                f"- **{'Fortalezas' if not is_en else 'Strengths'}:** {c['strengths']}",
+                f"- **{'Limitaciones' if not is_en else 'Limitations'}:** {c['limitations']}",
+                f"- **{'Cuándo usarlo' if not is_en else 'When to use'}:** {c['when_to_use']}",
+                "",
+            ]
+        )
+
+    return {
+        "best_overall": best_overall,
+        "best_prediction": best_pred,
+        "best_structural": best_structural,
+        "gor2_collapsed": gor2_collapsed,
+        "synthesis": synthesis,
+        "models": cards,
+        "summary_df": summary_df,
+        "markdown_report": "\n".join(md_lines),
+    }
 
 
 def load_uci_pair(

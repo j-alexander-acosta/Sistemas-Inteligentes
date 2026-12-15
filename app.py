@@ -35,16 +35,20 @@ from cervical_stats import (
     DEFAULT_UCI_CSV,
     RECOMMENDED_SHAP_PAIRS,
     bootstrap_comparison_with_rf,
+    bootstrap_comparison_with_rf_gor1,
     bootstrap_comparison_with_shap,
     bootstrap_parameters,
     compare_methods,
     compare_with_rf,
+    compare_with_rf_gor1,
     compare_with_shap,
     compute_global_shap_ranking,
     eta_sensitivity,
     eta_sensitivity_with_rf,
+    eta_sensitivity_with_rf_gor1,
     eta_sensitivity_with_shap,
     fit_all,
+    generate_comparative_analysis,
     generate_synthetic_cervical_data,
     load_paired_csv,
     load_uci_cervical_dataset,
@@ -57,6 +61,7 @@ from cervical_stats.plotting import (
     plot_global_shap_attribution,
     plot_regression_comparison,
     plot_regression_with_rf,
+    plot_regression_with_rf_gor1,
     plot_regression_with_shap,
 )
 from cervical_stats.synthetic_data import X_COL, X_TRUE_COL, Y_COL
@@ -483,23 +488,50 @@ def _fig_to_png_bytes(fig: Any, dpi: int = 300) -> bytes:
 
 
 @st.cache_data(show_spinner=False)
-def _cached_uci_dataset_and_shap(_schema_version: int = 2) -> Tuple[pd.DataFrame, Any]:
+def _cached_uci_dataset(_schema_version: int = 3) -> pd.DataFrame:
     import cervical_stats.shap_comparison as _sc
 
-    if not hasattr(_sc.GlobalSHAPReport, "__dataclass_fields__") or "rf_roc_auc_test" not in _sc.GlobalSHAPReport.__dataclass_fields__:
+    return _sc.load_uci_cervical_dataset(DEFAULT_UCI_CSV)
+
+
+@st.cache_data(show_spinner=False)
+def _cached_uci_global_report(
+    test_size: float = 0.25,
+    n_estimators: int = 55,
+    learning_rate: float = 0.08,
+    max_depth: int = 3,
+    min_samples_leaf: int = 12,
+    l2_reg: float = 3.0,
+    rf_estimators: int = 80,
+    rf_max_depth: int = 6,
+    rf_min_samples_leaf: int = 5,
+    rf_max_features: str = "sqrt",
+    seed: int = 42,
+    _schema_version: int = 3,
+) -> Any:
+    import cervical_stats.shap_comparison as _sc
+
+    if (
+        not hasattr(_sc.GlobalSHAPReport, "__dataclass_fields__")
+        or "rf_roc_auc_test" not in _sc.GlobalSHAPReport.__dataclass_fields__
+    ):
         importlib.reload(_sc)
     df_uci = _sc.load_uci_cervical_dataset(DEFAULT_UCI_CSV)
-    report = _sc.compute_global_shap_ranking(df_uci, target_col="Biopsy", seed=42)
-    return df_uci, report
-
-
-def _get_uci_dataset_and_report() -> Tuple[pd.DataFrame, Any]:
-    """Obtiene el dataset UCI y el reporte global, invalidando caché obsoleta tras hot-reload."""
-    df_uci, report = _cached_uci_dataset_and_shap(2)
-    if not hasattr(report, "rf_roc_auc_test") or "rf_gini_importance" not in report.ranking.columns:
-        _cached_uci_dataset_and_shap.clear()
-        df_uci, report = _cached_uci_dataset_and_shap(2)
-    return df_uci, report
+    return _sc.compute_global_shap_ranking(
+        df_uci,
+        target_col="Biopsy",
+        test_size=test_size,
+        n_estimators=n_estimators,
+        rf_estimators=rf_estimators,
+        rf_max_depth=rf_max_depth,
+        rf_min_samples_leaf=rf_min_samples_leaf,
+        rf_max_features=rf_max_features,
+        learning_rate=learning_rate,
+        max_depth=max_depth,
+        min_samples_leaf=min_samples_leaf,
+        l2_reg=l2_reg,
+        seed=seed,
+    )
 
 
 def render_regression_lab() -> None:
@@ -526,11 +558,12 @@ def render_regression_lab() -> None:
         "synthetic": _t("reg_src_synth"),
         "uci_shap": _t("reg_src_uci_shap"),
         "uci_rf": _t("reg_src_uci_rf"),
+        "uci_rf_gor1": _t("reg_src_uci_rf_gor1"),
         "csv": _t("reg_src_csv"),
     }
     source = st.radio(
         _t("reg_source_label"),
-        ["synthetic", "uci_shap", "uci_rf", "csv"],
+        ["synthetic", "uci_shap", "uci_rf", "uci_rf_gor1", "csv"],
         format_func=source_labels.__getitem__,
         horizontal=True,
         key="reg_source",
@@ -565,12 +598,77 @@ def render_regression_lab() -> None:
                 mime="text/csv",
                 key="reg_dl_synth",
             )
-    elif source in {"uci_shap", "uci_rf"}:
-        is_rf_mode = source == "uci_rf"
+    elif source in {"uci_shap", "uci_rf", "uci_rf_gor1"}:
+        is_rf_mode = source in {"uci_rf", "uci_rf_gor1"}
+        is_rf_gor1_mode = source == "uci_rf_gor1"
         if not DEFAULT_UCI_CSV.exists():
             st.error(_t("reg_uci_missing_err", path=DEFAULT_UCI_CSV))
             return
-        df_uci, global_report = _get_uci_dataset_and_report()
+        df_uci = _cached_uci_dataset(3)
+
+        if is_rf_gor1_mode:
+            with st.expander(_t("reg_rf_gor1_math_exp"), expanded=True):
+                st.markdown(_t("reg_rf_gor1_math_intro"))
+                st.markdown("---")
+                st.markdown(_t("reg_rf_gor1_step1"))
+                st.latex(
+                    r"x_i = X_i + \frac{\beta_1 (Y_i - \beta_1 X_i - \beta_0)}{\eta + \beta_1^2}, \qquad "
+                    r"x_i = a X_i + b, \qquad "
+                    r"m_{\mathrm{GOR1}} = \beta_1 a, \qquad c_{\mathrm{GOR1}} = \beta_1 b + \beta_0"
+                )
+                st.markdown(_t("reg_rf_gor1_step2"))
+                st.latex(
+                    r"\hat{Y}_{\mathrm{RF\text{-}GOR1}}(X) = (1 - \alpha)\,\hat{f}_{\mathrm{RF}}^{\star}(aX + b) "
+                    r"+ \alpha\,\bigl(m_{\mathrm{GOR1}} X + c_{\mathrm{GOR1}}\bigr)"
+                )
+                st.markdown(_t("reg_rf_gor1_step3"))
+                st.latex(
+                    r"m_{\mathrm{RF},X} = \frac{\operatorname{Cov}\!\bigl(X,\, \hat{f}_{\mathrm{RF}}^{\star}(aX+b)\bigr)}{\operatorname{Var}(X)}, "
+                    r"\qquad c_{\mathrm{RF},X} = \overline{\hat{f}_{\mathrm{RF}}^{\star}} - m_{\mathrm{RF},X}\bar{X}"
+                )
+                st.latex(
+                    r"\hat{f}_{\mathrm{RF}}^{\star}(aX + b) = "
+                    r"\underbrace{m_{\mathrm{RF}}^{\star}(aX + b) + c_{\mathrm{RF}}^{\star}}_{\text{Tendencia lineal de RF}}"
+                    r" + \underbrace{\delta_{\mathrm{RF}}^{\star}(aX + b)}_{\text{Desviación no lineal pura}}"
+                    if lang == "es"
+                    else r"\hat{f}_{\mathrm{RF}}^{\star}(aX + b) = "
+                    r"\underbrace{m_{\mathrm{RF}}^{\star}(aX + b) + c_{\mathrm{RF}}^{\star}}_{\text{RF linear trend}}"
+                    r" + \underbrace{\delta_{\mathrm{RF}}^{\star}(aX + b)}_{\text{Pure non-linear deviation}}"
+                )
+                st.markdown(_t("reg_rf_gor1_step3_ortho"))
+                st.latex(
+                    r"\overline{\delta_{\mathrm{RF}}^{\star}} = 0, \qquad "
+                    r"\operatorname{Cov}\!\bigl(X,\, \delta_{\mathrm{RF}}^{\star}(aX + b)\bigr) = 0"
+                )
+                st.markdown(_t("reg_rf_gor1_step4"))
+                st.latex(
+                    r"\hat{Y}_{\mathrm{RF\text{-}GOR1}}(X) = (1 - \alpha)\Bigl[m_{\mathrm{RF}}^{\star}(aX + b) + c_{\mathrm{RF}}^{\star} + \delta_{\mathrm{RF}}^{\star}(aX + b)\Bigr]"
+                    r" + \alpha\,\bigl(m_{\mathrm{GOR1}} X + c_{\mathrm{GOR1}}\bigr)"
+                )
+                st.latex(
+                    r"\hat{Y}_{\mathrm{RF\text{-}GOR1}}(X) = "
+                    r"\underbrace{\Bigl[(1 - \alpha)(m_{\mathrm{RF}}^{\star}\,a) + \alpha\,m_{\mathrm{GOR1}}\Bigr]}_{m_{\mathrm{RF\text{-}GOR1}}}\,X"
+                    r" + \underbrace{\Bigl[(1 - \alpha)(m_{\mathrm{RF}}^{\star}\,b + c_{\mathrm{RF}}^{\star}) + \alpha\,c_{\mathrm{GOR1}}\Bigr]}_{c_{\mathrm{RF\text{-}GOR1}}}"
+                    r" + \underbrace{(1 - \alpha)\,\delta_{\mathrm{RF}}^{\star}(aX + b)}_{\text{Corrección no lineal}}"
+                    if lang == "es"
+                    else r"\hat{Y}_{\mathrm{RF\text{-}GOR1}}(X) = "
+                    r"\underbrace{\Bigl[(1 - \alpha)(m_{\mathrm{RF}}^{\star}\,a) + \alpha\,m_{\mathrm{GOR1}}\Bigr]}_{m_{\mathrm{RF\text{-}GOR1}}}\,X"
+                    r" + \underbrace{\Bigl[(1 - \alpha)(m_{\mathrm{RF}}^{\star}\,b + c_{\mathrm{RF}}^{\star}) + \alpha\,c_{\mathrm{GOR1}}\Bigr]}_{c_{\mathrm{RF\text{-}GOR1}}}"
+                    r" + \underbrace{(1 - \alpha)\,\delta_{\mathrm{RF}}^{\star}(aX + b)}_{\text{Non-linear correction}}"
+                )
+                st.markdown(_t("reg_rf_gor1_step4_final"))
+                st.latex(
+                    r"\hat{Y}_{\mathrm{RF\text{-}GOR1}}(X) = "
+                    r"\underbrace{m_{\mathrm{RF\text{-}GOR1}}\,X + c_{\mathrm{RF\text{-}GOR1}}}_{\text{Recta adaptada } Y = mx + c}"
+                    r" + (1 - \alpha)\,\delta_{\mathrm{RF}}^{\star}(aX + b)"
+                    if lang == "es"
+                    else r"\hat{Y}_{\mathrm{RF\text{-}GOR1}}(X) = "
+                    r"\underbrace{m_{\mathrm{RF\text{-}GOR1}}\,X + c_{\mathrm{RF\text{-}GOR1}}}_{\text{Adapted line } Y = mx + c}"
+                    r" + (1 - \alpha)\,\delta_{\mathrm{RF}}^{\star}(aX + b)"
+                )
+                st.markdown("---")
+                st.markdown(_t("reg_rf_gor1_glossary"))
+                st.info(_t("reg_rf_gor1_math_note"))
         preset_labels = [f"{a}  vs  {b}  —  {desc}" for a, b, desc in RECOMMENDED_SHAP_PAIRS]
         custom_pair = st.checkbox(_t("reg_uci_custom_pair"), value=False, key=f"reg_uci_custom_{source}")
         if not custom_pair:
@@ -598,6 +696,24 @@ def render_regression_lab() -> None:
 
         if is_rf_mode:
             with st.expander(_t("reg_uci_rf_global_exp"), expanded=False):
+                st.markdown(_t("reg_params_global_rf"))
+                gp1, gp2, gp3 = st.columns(3)
+                g_rf_test = gp1.slider(_t("reg_p_test_size"), 0.15, 0.40, 0.25, 0.05, key="g_rf_test")
+                g_rf_nest = gp1.slider(_t("reg_p_nest"), 20, 200, 80, 10, key="g_rf_nest")
+                g_rf_depth = gp2.slider(_t("reg_p_depth"), 2, 12, 6, 1, key="g_rf_depth")
+                g_rf_leaf = gp2.slider(_t("reg_p_leaf"), 1, 25, 5, 1, key="g_rf_leaf")
+                g_rf_mf = gp3.selectbox(_t("reg_p_max_feat"), ["sqrt", "log2", "all"], index=0, key="g_rf_mf")
+                g_rf_seed = int(gp3.number_input(_t("reg_p_seed"), 0, 10_000, 42, 1, key="g_rf_seed"))
+
+                global_report = _cached_uci_global_report(
+                    test_size=g_rf_test,
+                    rf_estimators=g_rf_nest,
+                    rf_max_depth=g_rf_depth,
+                    rf_min_samples_leaf=g_rf_leaf,
+                    rf_max_features=g_rf_mf,
+                    seed=g_rf_seed,
+                    _schema_version=3,
+                )
                 st.caption(_t("reg_uci_rf_global_caption", rf_auc=global_report.rf_roc_auc_test))
                 gc1, gc2 = st.columns([1.25, 1.0])
                 with gc1:
@@ -619,6 +735,26 @@ def render_regression_lab() -> None:
                     )
         else:
             with st.expander(_t("reg_uci_global_exp"), expanded=False):
+                st.markdown(_t("reg_params_global_shap"))
+                gs1, gs2, gs3 = st.columns(3)
+                g_s_test = gs1.slider(_t("reg_p_test_size"), 0.15, 0.40, 0.25, 0.05, key="g_s_test")
+                g_s_nest = gs1.slider(_t("reg_p_nest"), 15, 120, 55, 5, key="g_s_nest")
+                g_s_lr = gs2.slider(_t("reg_p_lr"), 0.01, 0.30, 0.08, 0.01, key="g_s_lr")
+                g_s_depth = gs2.slider(_t("reg_p_depth"), 1, 6, 3, 1, key="g_s_depth")
+                g_s_leaf = gs3.slider(_t("reg_p_leaf"), 3, 30, 12, 1, key="g_s_leaf")
+                g_s_l2 = gs3.slider(_t("reg_p_l2"), 0.0, 20.0, 3.0, 0.5, key="g_s_l2")
+                g_s_seed = int(st.number_input(_t("reg_p_seed"), 0, 10_000, 42, 1, key="g_s_seed"))
+
+                global_report = _cached_uci_global_report(
+                    test_size=g_s_test,
+                    n_estimators=g_s_nest,
+                    learning_rate=g_s_lr,
+                    max_depth=g_s_depth,
+                    min_samples_leaf=g_s_leaf,
+                    l2_reg=g_s_l2,
+                    seed=g_s_seed,
+                    _schema_version=3,
+                )
                 st.caption(
                     _t(
                         "reg_uci_global_caption",
@@ -697,19 +833,96 @@ def render_regression_lab() -> None:
         )
     with ce3:
         st.write("")
-        if source == "uci_rf":
+        if source == "uci_rf_gor1":
+            active_ml = "RF-GOR1"
+        elif source == "uci_rf":
             include_ml = st.checkbox(_t("reg_rf_chk"), value=True, key="reg_include_rf_uci")
             active_ml = "RF" if include_ml else None
         else:
             include_ml = st.checkbox(_t("reg_shap_chk"), value=(source == "uci_shap"), key=f"reg_include_shap_{source}")
             active_ml = "SHAP" if include_ml else None
 
+    shap_params: Dict[str, Any] = {}
+    rf_params: Dict[str, Any] = {}
+    rf_gor1_alpha = 0.5
+    cv_folds = 5
+    ml_seed = 42
+
+    if active_ml == "SHAP":
+        with st.expander(_t("reg_params_shap_exp"), expanded=True):
+            sp1, sp2, sp3, sp4 = st.columns(4)
+            s_nest = sp1.slider(_t("reg_p_nest"), 10, 200, 75, 5, key=f"p_shap_nest_{source}")
+            s_lr = sp1.slider(_t("reg_p_lr"), 0.01, 0.30, 0.06, 0.01, key=f"p_shap_lr_{source}")
+            s_depth = sp2.slider(_t("reg_p_depth"), 1, 6, 3, 1, key=f"p_shap_depth_{source}")
+            s_leaf = sp2.slider(_t("reg_p_leaf"), 3, 40, 15, 1, key=f"p_shap_leaf_{source}")
+            s_l2 = sp3.slider(_t("reg_p_l2"), 0.0, 20.0, 3.0, 0.5, key=f"p_shap_l2_{source}")
+            cv_folds = sp3.slider(_t("reg_p_cv"), 3, 10, 5, 1, key=f"p_shap_cv_{source}")
+            ml_seed = int(sp4.number_input(_t("reg_p_seed"), 0, 10_000, 42, 1, key=f"p_shap_seed_{source}"))
+            shap_params = {
+                "n_estimators": s_nest,
+                "learning_rate": s_lr,
+                "max_depth": s_depth,
+                "min_samples_leaf": s_leaf,
+                "l2_reg": s_l2,
+            }
+            summary_txt = (
+                f"n_estimators={s_nest}, learning_rate={s_lr:.2f}, max_depth={s_depth}, "
+                f"min_samples_leaf={s_leaf}, l2_reg={s_l2:.1f}, cv_folds={cv_folds}, seed={ml_seed}"
+            )
+            st.caption(_t("reg_p_active_summary", summary=summary_txt))
+    elif active_ml == "RF":
+        with st.expander(_t("reg_params_rf_exp"), expanded=True):
+            rp1, rp2, rp3 = st.columns(3)
+            r_nest = rp1.slider(_t("reg_p_nest"), 10, 200, 60, 5, key=f"p_rf_nest_{source}")
+            r_depth = rp1.slider(_t("reg_p_depth"), 1, 8, 4, 1, key=f"p_rf_depth_{source}")
+            r_leaf = rp2.slider(_t("reg_p_leaf"), 2, 40, 12, 1, key=f"p_rf_leaf_{source}")
+            cv_folds = rp2.slider(_t("reg_p_cv"), 3, 10, 5, 1, key=f"p_rf_cv_{source}")
+            ml_seed = int(rp3.number_input(_t("reg_p_seed"), 0, 10_000, 42, 1, key=f"p_rf_seed_{source}"))
+            rf_params = {
+                "n_estimators": r_nest,
+                "max_depth": r_depth,
+                "min_samples_leaf": r_leaf,
+            }
+            summary_txt = (
+                f"n_estimators={r_nest}, max_depth={r_depth}, min_samples_leaf={r_leaf}, "
+                f"cv_folds={cv_folds}, seed={ml_seed}"
+            )
+            st.caption(_t("reg_p_active_summary", summary=summary_txt))
+    elif active_ml == "RF-GOR1":
+        with st.expander(_t("reg_rf_gor1_params_exp"), expanded=True):
+            rg1, rg2, rg3 = st.columns(3)
+            rf_gor1_alpha = rg1.slider(_t("reg_p_alpha"), 0.0, 1.0, 0.50, 0.05, key="p_rfg1_alpha")
+            r_nest = rg1.slider(_t("reg_p_nest"), 10, 200, 60, 5, key="p_rfg1_nest")
+            r_depth = rg2.slider(_t("reg_p_depth"), 1, 8, 4, 1, key="p_rfg1_depth")
+            r_leaf = rg2.slider(_t("reg_p_leaf"), 2, 40, 12, 1, key="p_rfg1_leaf")
+            cv_folds = rg3.slider(_t("reg_p_cv"), 3, 10, 5, 1, key="p_rfg1_cv")
+            ml_seed = int(rg3.number_input(_t("reg_p_seed"), 0, 10_000, 42, 1, key="p_rfg1_seed"))
+            rf_params = {
+                "n_estimators": r_nest,
+                "max_depth": r_depth,
+                "min_samples_leaf": r_leaf,
+            }
+            summary_txt = (
+                f"alpha={rf_gor1_alpha:.2f}, eta={eta:g}, n_estimators={r_nest}, max_depth={r_depth}, "
+                f"min_samples_leaf={r_leaf}, cv_folds={cv_folds}, seed={ml_seed}"
+            )
+            st.caption(_t("reg_p_active_summary", summary=summary_txt))
+
     ml_fit = None
+    rf_std_fit = None
     try:
         if active_ml == "SHAP":
-            table, fits, ml_fit = compare_with_shap(x, y, eta=eta, cv_folds=5, seed=42)
+            table, fits, ml_fit = compare_with_shap(
+                x, y, eta=eta, cv_folds=cv_folds, seed=ml_seed, shap_params=shap_params
+            )
         elif active_ml == "RF":
-            table, fits, ml_fit = compare_with_rf(x, y, eta=eta, cv_folds=5, seed=42)
+            table, fits, ml_fit = compare_with_rf(
+                x, y, eta=eta, cv_folds=cv_folds, seed=ml_seed, rf_params=rf_params
+            )
+        elif active_ml == "RF-GOR1":
+            table, fits, rf_std_fit, ml_fit = compare_with_rf_gor1(
+                x, y, eta=eta, alpha=rf_gor1_alpha, cv_folds=cv_folds, seed=ml_seed, rf_params=rf_params
+            )
         else:
             fits = fit_all(x, y, eta)
             table = compare_methods(x, y, eta=eta, results=fits, **truth)
@@ -717,7 +930,81 @@ def render_regression_lab() -> None:
         st.error(_t("reg_fit_err", err=exc))
         return
 
-    if active_ml is not None and ml_fit is not None:
+    if active_ml == "RF-GOR1" and ml_fit is not None and rf_std_fit is not None:
+        m1, m2, m3, m4, m5 = st.columns(5)
+        for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
+            col.metric(
+                _t("reg_slope_metric", name=name),
+                f"{fits[name].slope:.4f}",
+                _t("reg_rf_gor1_delta", val=table.loc[name, "slope_diff_GOR1"]),
+                delta_color="off",
+            )
+        m4.metric(
+            _t("reg_rf_slope_metric"),
+            f"{rf_std_fit.effective_slope:.4f}",
+            _t("reg_rf_gor1_delta", val=table.loc["RF", "slope_diff_GOR1"]),
+            delta_color="off",
+        )
+        m5.metric(
+            _t("reg_rf_gor1_metric"),
+            f"{ml_fit.effective_slope:.4f}",
+            _t("reg_rf_gor1_delta", val=table.loc["RF-GOR1", "slope_diff_GOR1"]),
+            delta_color="off",
+        )
+        st.success(
+            _t(
+                "reg_rf_gor1_eq_box",
+                w_rf=1.0 - ml_fit.alpha,
+                a=ml_fit.a,
+                b=ml_fit.b,
+                alpha=ml_fit.alpha,
+                b0=ml_fit.gor1_result.intercept,
+                b1=ml_fit.gor1_result.slope,
+                eb0=ml_fit.effective_intercept,
+                eb1=ml_fit.effective_slope,
+                fid=ml_fit.linear_r2_fidelity,
+                lin_rmse=ml_fit.linear_rmse_vs_full,
+                dist=table.loc["RF-GOR1", "RMSE_vs_GOR1"],
+                dist_rf=table.loc["RF", "RMSE_vs_GOR1"],
+            )
+        )
+        with st.container(border=True):
+            st.markdown(_t("reg_rf_gor1_mxc_title"))
+            st.markdown(
+                _t(
+                    "reg_rf_gor1_mxc_deriv",
+                    w_rf=1.0 - ml_fit.alpha,
+                    m_rf=ml_fit.rf_proj_slope,
+                    c_rf=ml_fit.rf_proj_intercept,
+                    a=ml_fit.a,
+                    b=ml_fit.b,
+                    alpha=ml_fit.alpha,
+                    m_g1=ml_fit.gor1_result.slope,
+                    c_g1=ml_fit.gor1_result.intercept,
+                    m=ml_fit.m,
+                    c=ml_fit.c,
+                    formula=ml_fit.formula_mx_c(x_name=x_col, y_name=y_col),
+                )
+            )
+            x_min_v, x_max_v = float(np.min(x)), float(np.max(x))
+            x_probe = st.number_input(
+                f"{_t('reg_rf_gor1_calc_x')} ({x_col})",
+                min_value=float(x_min_v - 0.5 * max(1.0, x_max_v - x_min_v)),
+                max_value=float(x_max_v + 0.5 * max(1.0, x_max_v - x_min_v)),
+                value=float(round(float(np.mean(x)), 2)),
+                step=0.5,
+                key=f"rfg1_calc_x_{x_col}_{y_col}",
+            )
+            y_lin_p = float(ml_fit.predict_linear([x_probe])[0])
+            y_nl_p = float(ml_fit.nonlinear_residual([x_probe])[0])
+            y_full_p = float(ml_fit.predict([x_probe])[0])
+            y_g1_p = float(ml_fit.gor1_result.predict([x_probe])[0])
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric(_t("reg_rf_gor1_calc_lin"), f"{y_lin_p:.4f}")
+            c2.metric(_t("reg_rf_gor1_calc_nl"), f"{y_nl_p:+.4f}")
+            c3.metric(_t("reg_rf_gor1_calc_full"), f"{y_full_p:.4f}")
+            c4.metric(_t("reg_rf_gor1_calc_gor1"), f"{y_g1_p:.4f}")
+    elif active_ml is not None and ml_fit is not None:
         m1, m2, m3, m4 = st.columns(4)
         for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
             col.metric(
@@ -739,7 +1026,11 @@ def render_regression_lab() -> None:
             col.metric(_t("reg_slope_metric", name=name), f"{fits[name].slope:.4f}", delta, delta_color="off")
 
     if active_ml is not None and ml_fit is not None:
-        if active_ml == "RF":
+        if active_ml == "RF-GOR1" and rf_std_fit is not None:
+            fig = plot_regression_with_rf_gor1(
+                x, y, fits, rf_std_fit, ml_fit, x_label=x_label, y_label=y_label, lang=lang
+            )
+        elif active_ml == "RF":
             fig = plot_regression_with_rf(x, y, fits, ml_fit, x_label=x_label, y_label=y_label, lang=lang)
         else:
             fig = plot_regression_with_shap(x, y, fits, ml_fit, x_label=x_label, y_label=y_label, lang=lang)
@@ -772,8 +1063,16 @@ def render_regression_lab() -> None:
                 msg += _t("reg_best_true", best=table["RMSE_true_line"].idxmin())
             st.caption(msg)
 
-    tag = "rf" if active_ml == "RF" else ("shap" if active_ml == "SHAP" else "")
-    caption_key = "reg_latex_caption_rf" if active_ml == "RF" else ("reg_latex_caption_shap" if active_ml == "SHAP" else "reg_latex_caption")
+    tag = (
+        "rf_gor1"
+        if active_ml == "RF-GOR1"
+        else ("rf" if active_ml == "RF" else ("shap" if active_ml == "SHAP" else ""))
+    )
+    caption_key = (
+        "reg_latex_caption_rf_gor1"
+        if active_ml == "RF-GOR1"
+        else ("reg_latex_caption_rf" if active_ml == "RF" else ("reg_latex_caption_shap" if active_ml == "SHAP" else "reg_latex_caption"))
+    )
     latex = table.to_latex(
         float_format=lambda v: f"{v:.4f}",
         caption=_t(caption_key, eta=eta),
@@ -790,20 +1089,75 @@ def render_regression_lab() -> None:
                        file_name=f"comparison_{tag}_eta_{eta:g}.png" if tag else f"comparison_eta_{eta:g}.png",
                        mime="image/png", key="reg_dl_png")
 
+    # Análisis comparativo dinámico y detallado de cada modelo
+    analysis = generate_comparative_analysis(
+        table,
+        eta=eta,
+        alpha=rf_gor1_alpha if active_ml == "RF-GOR1" else None,
+        x_label=x_label,
+        y_label=y_label,
+        has_truth=bool(truth),
+        lang=lang,
+    )
+    st.markdown(_t("reg_analysis_header"))
+    st.info(analysis["synthesis"])
+
+    st.markdown(_t("reg_analysis_matrix_title"))
+    st.dataframe(analysis["summary_df"], width="stretch", hide_index=True)
+
+    model_cards = analysis["models"]
+    for idx in range(0, len(model_cards), 2):
+        row_cards = model_cards[idx : idx + 2]
+        cols = st.columns(len(row_cards))
+        for col, card in zip(cols, row_cards):
+            with col:
+                with st.container(border=True):
+                    st.markdown(f"##### {card['method']} — {card['badge']}")
+                    st.caption(card["role"])
+                    if card["status"] == "error":
+                        st.error(card["metrics_summary"])
+                    elif card["status"] == "warning":
+                        st.warning(card["metrics_summary"])
+                    elif card["status"] == "success":
+                        st.success(card["metrics_summary"])
+                    else:
+                        st.info(card["metrics_summary"])
+                    st.markdown(f"- {_t('reg_analysis_strengths')} {card['strengths']}")
+                    st.markdown(f"- {_t('reg_analysis_limitations')} {card['limitations']}")
+                    st.markdown(f"- {_t('reg_analysis_when')} {card['when_to_use']}")
+
+    st.download_button(
+        _t("reg_dl_analysis_md"),
+        analysis["markdown_report"].encode("utf-8"),
+        file_name=f"comparative_analysis_{tag or 'linear'}_eta_{eta:g}.md",
+        mime="text/markdown",
+        key="reg_dl_analysis_md",
+    )
+
     st.markdown(_t("reg_sens_header"))
     if not sens_etas:
         st.caption(_t("reg_sens_select"))
     else:
         if active_ml is not None:
-            if active_ml == "RF":
-                sens = eta_sensitivity_with_rf(x, y, etas=sorted(sens_etas), cv_folds=5, seed=42)
+            if active_ml == "RF-GOR1":
+                sens = eta_sensitivity_with_rf_gor1(
+                    x, y, etas=sorted(sens_etas), alpha=rf_gor1_alpha, cv_folds=cv_folds, seed=ml_seed, rf_params=rf_params
+                )
+            elif active_ml == "RF":
+                sens = eta_sensitivity_with_rf(
+                    x, y, etas=sorted(sens_etas), cv_folds=cv_folds, seed=ml_seed, rf_params=rf_params
+                )
             else:
-                sens = eta_sensitivity_with_shap(x, y, etas=sorted(sens_etas), cv_folds=5, seed=42)
+                sens = eta_sensitivity_with_shap(
+                    x, y, etas=sorted(sens_etas), cv_folds=cv_folds, seed=ml_seed, shap_params=shap_params
+                )
             fig_s = plot_eta_sensitivity_with_shap(sens, lang=lang)
             st.pyplot(fig_s)
             png_sens = _fig_to_png_bytes(fig_s)
             plt.close(fig_s)
             cols = ["slope", "intercept", "RMSE", "MAE", "CV_RMSE", "CV_R2", "mean_abs_SHAP"]
+            if "RMSE_vs_GOR1" in sens.columns:
+                cols.append("RMSE_vs_GOR1")
             st.dataframe(sens[cols].style.format("{:.4f}"), width="stretch")
             dc1, dc2 = st.columns(2)
             dc1.download_button(_t("reg_dl_sens"), sens.to_csv(float_format="%.4f").encode("utf-8"),
@@ -828,14 +1182,24 @@ def render_regression_lab() -> None:
 
     st.markdown(_t("reg_boot_header"))
     if st.checkbox(_t("reg_boot_chk"), value=False, key="reg_boot"):
-        if active_ml == "RF":
+        if active_ml == "RF-GOR1":
             n_boot = st.slider(_t("reg_boot_n"), 50, 500, 150, 50, key="reg_nboot")
             with st.spinner(_t("reg_boot_spin")):
-                boot = bootstrap_comparison_with_rf(x, y, eta=eta, n_boot=n_boot, seed=42)
+                boot = bootstrap_comparison_with_rf_gor1(
+                    x, y, eta=eta, alpha=rf_gor1_alpha, n_boot=n_boot, seed=ml_seed, rf_params=rf_params
+                )
+        elif active_ml == "RF":
+            n_boot = st.slider(_t("reg_boot_n"), 50, 500, 150, 50, key="reg_nboot")
+            with st.spinner(_t("reg_boot_spin")):
+                boot = bootstrap_comparison_with_rf(
+                    x, y, eta=eta, n_boot=n_boot, seed=ml_seed, rf_params=rf_params
+                )
         elif active_ml == "SHAP":
             n_boot = st.slider(_t("reg_boot_n"), 50, 500, 150, 50, key="reg_nboot")
             with st.spinner(_t("reg_boot_spin")):
-                boot = bootstrap_comparison_with_shap(x, y, eta=eta, n_boot=n_boot, seed=42)
+                boot = bootstrap_comparison_with_shap(
+                    x, y, eta=eta, n_boot=n_boot, seed=ml_seed, shap_params=shap_params
+                )
         else:
             n_boot = st.slider(_t("reg_boot_n"), 200, 3000, 1000, 100, key="reg_nboot")
             with st.spinner(_t("reg_boot_spin")):

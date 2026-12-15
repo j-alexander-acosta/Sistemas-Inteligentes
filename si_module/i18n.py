@@ -250,6 +250,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_src_synth": "Datos sintéticos",
         "reg_src_uci_shap": "UCI Cervical Cancer (SHAP)",
         "reg_src_uci_rf": "UCI Cervical Cancer (Random Forest)",
+        "reg_src_uci_rf_gor1": "UCI Cervical Cancer (RF ≈ GOR1)",
         "reg_src_csv": "Subir CSV",
         "reg_shap_chk": "Incluir modelo SHAP (GBRT + TreeSHAP exacto)",
         "reg_rf_chk": "Incluir modelo Random Forest (RF)",
@@ -272,6 +273,96 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_best_cv": " Menor RMSE en CV 5-fold: **{best}**.",
         "reg_latex_caption_shap": "Comparación de SLR, GOR2, GOR1 y SHAP ($\\eta={eta:g}$).",
         "reg_latex_caption_rf": "Comparación de SLR, GOR2, GOR1 y Random Forest ($\\eta={eta:g}$).",
+        "reg_params_shap_exp": "⚙️ Parámetros del modelo SHAP (GBRT — Regresión y CV)",
+        "reg_params_rf_exp": "⚙️ Parámetros del modelo Random Forest (RF — Regresión y CV)",
+        "reg_params_global_shap": "**Parámetros del clasificador global SHAP (GBDT log-odds → Biopsy)**",
+        "reg_params_global_rf": "**Parámetros del clasificador global Random Forest (Gini → Biopsy)**",
+        "reg_p_nest": "Número de árboles (n_estimators)",
+        "reg_p_lr": "Tasa de aprendizaje (learning_rate)",
+        "reg_p_depth": "Profundidad máxima (max_depth)",
+        "reg_p_leaf": "Mín. muestras por hoja (min_samples_leaf)",
+        "reg_p_l2": "Regularización L2 (l2_reg λ)",
+        "reg_p_cv": "Pliegues validación cruzada (cv_folds)",
+        "reg_p_seed": "Semilla aleatoria (seed)",
+        "reg_p_test_size": "Proporción de prueba (test_size)",
+        "reg_p_max_feat": "Submuestreo de variables (max_features)",
+        "reg_p_active_summary": "📋 **Configuración activa:** {summary}",
+        "reg_rf_gor1_math_exp": "📐 Formulación matemática y descomposición paso a paso de RF-GOR1 (Y = mx + c)",
+        "reg_rf_gor1_math_intro": (
+            "**Objetivo:** aproximar Random Forest a la regresión ortogonal modificada **GOR1 (Das et al., 2018)** "
+            "para corregir el sesgo de atenuación cuando $X$ se mide con error, reducir el sobreajuste fuera de muestra de RF "
+            "y expresar el modelo explícitamente en la forma **$Y = mx + c$ más una corrección no lineal ortogonal**."
+        ),
+        "reg_rf_gor1_step1": (
+            "**Paso 1 — Proyección ortogonal ponderada y recta GOR1 (Das et al., 2018):**  \n"
+            "A partir de la recta ortogonal convencional **GOR2** ($\\beta_0, \\beta_1$) y la razón de varianzas de error $\\eta = \\sigma_y^2 / \\sigma_x^2$, "
+            "se proyecta cada observación $X_i$ para obtener la coordenada des-atenuada $x_i$, y luego se ajusta por mínimos cuadrados el puente lineal $x_i = a X_i + b$:"
+        ),
+        "reg_rf_gor1_step2": (
+            "**Paso 2 — Random Forest des-atenuado y acoplamiento convexo con GOR1:**  \n"
+            "Se entrena el bosque aleatorio $\\hat{f}_{\\text{RF}}^{\\star}(x) = \\frac{1}{B}\\sum_{k=1}^{B} T_k(x)$ sobre los pares proyectados $(x_i, Y_i)$ "
+            "(en lugar de $X_i$ con ruido) y se combina con la recta GOR1 mediante el peso estructural $\\alpha \\in [0, 1]$:"
+        ),
+        "reg_rf_gor1_step3": (
+            "**Paso 3 — Descomposición ortogonal del bosque $\\hat{f}_{\\text{RF}}^{\\star}(aX + b)$ en recta + residuo no lineal:**  \n"
+            "Sea $y_{\\text{RF}}(X) = \\hat{f}_{\\text{RF}}^{\\star}(aX + b)$. Se extrae su tendencia lineal exacta sobre $X$ "
+            "($m_{\\text{RF},X}, c_{\\text{RF},X}$) y se reescribe sobre la coordenada puente $x = aX + b$ "
+            "($m_{\\text{RF}}^{\\star} = m_{\\text{RF},X}/a$, $c_{\\text{RF}}^{\\star} = c_{\\text{RF},X} - m_{\\text{RF}}^{\\star}b$), "
+            "separando exactamente la tendencia lineal de la desviación no lineal pura $\\delta_{\\text{RF}}^{\\star}$:"
+        ),
+        "reg_rf_gor1_step3_ortho": (
+            "Por construcción de mínimos cuadrados ($L_2$), el residuo no lineal $\\delta_{\\text{RF}}^{\\star}$ cumple exactamente "
+            "**media cero** y **ortogonalidad (covarianza cero) con $X$**:"
+        ),
+        "reg_rf_gor1_step4": (
+            "**Paso 4 — Sustitución algebraica y agrupación exacta en la forma $Y = mx + c$:**  \n"
+            "Sustituyendo el Paso 3 en el Paso 2 y agrupando por separado los términos que multiplican a **$X$** (pendiente $m$), "
+            "los términos **constantes** (intercepto $c$) y la **corrección no lineal**:"
+        ),
+        "reg_rf_gor1_step4_final": (
+            "De donde resulta la **descomposición exacta en forma $Y = mx + c$** con sus coeficientes cerrados:"
+        ),
+        "reg_rf_gor1_glossary": (
+            "**Significado de cada símbolo:**\n\n"
+            "| Símbolo | Significado |\n"
+            "|---|---|\n"
+            "| $X,\\; Y$ | Variables observadas con error de medición ($\\eta = \\sigma_y^2/\\sigma_x^2$). |\n"
+            "| $x_i = aX_i + b$ | Coordenada des-atenuada de GOR1 y su puente lineal sobre $X$ observado. |\n"
+            "| $m_{\\text{GOR1}},\\; c_{\\text{GOR1}}$ | Pendiente e intercepto de la recta GOR1 ($\\beta_1 a$ y $\\beta_1 b + \\beta_0$). |\n"
+            "| $\\hat{f}_{\\text{RF}}^{\\star}(x)$ | Bosque aleatorio entrenado sobre $(x_i, Y_i)$ (eje des-atenuado). |\n"
+            "| $m_{\\text{RF}}^{\\star},\\; c_{\\text{RF}}^{\\star}$ | Pendiente e intercepto de la tendencia lineal del bosque sobre $x = aX + b$. |\n"
+            "| $\\delta_{\\text{RF}}^{\\star}(aX+b)$ | Desviación no lineal pura del bosque (media $0$, covarianza $0$ con $X$). |\n"
+            "| $\\alpha \\in [0, 1]$ | Peso estructural: $\\alpha=0$ (RF proyectado puro), $0<\\alpha<1$ (híbrido), $\\alpha=1$ (GOR1 exacto). |"
+        ),
+        "reg_rf_gor1_math_note": (
+            "**Casos límite:** si $\\alpha = 0$, se obtiene **RF puro sobre el eje proyectado de GOR1**; "
+            "si $0 < \\alpha < 1$, la predicción es la **recta $Y = m_{\\text{RF-GOR1}}X + c_{\\text{RF-GOR1}}$ más la corrección no lineal atenuada $(1-\\alpha)\\delta_{\\text{RF}}^{\\star}$**; "
+            "si $\\alpha = 1$, entonces $(1-\\alpha)\\delta = 0$, $m = m_{\\text{GOR1}}$, $c = c_{\\text{GOR1}}$ y **converge idénticamente a GOR1** ($\\text{RMSE}_{\\text{vs GOR1}} = 0$)."
+        ),
+        "reg_rf_gor1_params_exp": "⚙️ Parámetros del modelo RF aproximado a GOR1 (RF-GOR1)",
+        "reg_p_alpha": "Peso de aproximación a GOR1 (α)",
+        "reg_rf_gor1_metric": "Pendiente ef. RF-GOR1",
+        "reg_rf_gor1_delta": "ΔGOR1 = {val:+.4f}",
+        "reg_rf_gor1_eq_box": (
+            "**Ecuación compuesta sobre $X$ observado:** "
+            "$\\hat{{Y}}_{{\\text{{RF-GOR1}}}}(X) = {w_rf:.2f}\\,\\hat{{f}}_{{\\text{{RF}}}}^{{\\star}}({a:.4f}X {b:+.4f}) + "
+            "{alpha:.2f}\\,({b1:.4f}X {b0:+.4f})$  \n"
+            "**Fórmula adaptada $Y = mx + c$:** $\\hat{{Y}} = {eb1:.4f}X {eb0:+.4f}$ "
+            "· **Fidelidad lineal $R^2$:** `{fid:.4f}` (RMSE vs modelo completo: `{lin_rmse:.4f}`) "
+            "· **Distancia $L_2$ a GOR1 (`RMSE_vs_GOR1`):** `{dist:.4f}` (frente a `{dist_rf:.4f}` de RF estándar)"
+        ),
+        "reg_rf_gor1_mxc_title": "##### 📐 Fórmula $Y = mx + c$ adaptada a RF-GOR1 y evaluador interactivo",
+        "reg_rf_gor1_mxc_deriv": (
+            "- **Pendiente $m$:** $m = {w_rf:.2f}\\cdot({m_rf:.4f}\\cdot{a:.4f}) + {alpha:.2f}\\cdot({m_g1:.4f}) = \\mathbf{{{m:.4f}}}$  \n"
+            "- **Intercepto $c$:** $c = {w_rf:.2f}\\cdot({m_rf:.4f}\\cdot({b:.4f}) {c_rf:+.4f}) + {alpha:.2f}\\cdot({c_g1:.4f}) = \\mathbf{{{c:.4f}}}$  \n"
+            "- **Ecuación cerrada:** `{formula}`"
+        ),
+        "reg_rf_gor1_calc_x": "Probar valor de X en Y = mx + c",
+        "reg_rf_gor1_calc_lin": "Y lineal (mX + c)",
+        "reg_rf_gor1_calc_nl": "Corrección no lineal (1−α)·δ",
+        "reg_rf_gor1_calc_full": "Y completo RF-GOR1",
+        "reg_rf_gor1_calc_gor1": "Referencia GOR1",
+        "reg_latex_caption_rf_gor1": "Aproximación matemática RF-GOR1 vs SLR, GOR2, GOR1 y RF ($\\eta={eta:g}$).",
         "reg_uci_missing_err": "No se encontró el archivo UCI en `{path}`.",
         "reg_xlabel_default": "Área nuclear manual X (µm²)",
         "reg_ylabel_default": "Área nuclear segmentada Y (µm²)",
@@ -304,6 +395,12 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_dl_csv": "⬇️ Tabla CSV",
         "reg_dl_tex": "⬇️ Tabla LaTeX",
         "reg_dl_png": "⬇️ Figura PNG (300 DPI)",
+        "reg_dl_analysis_md": "⬇️ Análisis comparativo (.md)",
+        "reg_analysis_header": "#### 📊 Análisis comparativo de cada modelo",
+        "reg_analysis_matrix_title": "**Matriz resumen comparativa por criterios**",
+        "reg_analysis_strengths": "**Fortalezas:**",
+        "reg_analysis_limitations": "**Limitaciones:**",
+        "reg_analysis_when": "**Cuándo usarlo:**",
         "reg_sens_header": "#### Análisis de sensibilidad a η",
         "reg_sens_select": "Selecciona al menos un valor de η.",
         "reg_dl_sens": "⬇️ Sensibilidad CSV",
@@ -550,6 +647,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_src_synth": "Synthetic data",
         "reg_src_uci_shap": "UCI Cervical Cancer (SHAP)",
         "reg_src_uci_rf": "UCI Cervical Cancer (Random Forest)",
+        "reg_src_uci_rf_gor1": "UCI Cervical Cancer (RF ≈ GOR1)",
         "reg_src_csv": "Upload CSV",
         "reg_shap_chk": "Include SHAP model (GBRT + exact TreeSHAP)",
         "reg_rf_chk": "Include Random Forest (RF) model",
@@ -572,6 +670,96 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_best_cv": " Lowest 5-fold CV RMSE: **{best}**.",
         "reg_latex_caption_shap": "Comparison of SLR, GOR2, GOR1, and SHAP ($\\eta={eta:g}$).",
         "reg_latex_caption_rf": "Comparison of SLR, GOR2, GOR1, and Random Forest ($\\eta={eta:g}$).",
+        "reg_params_shap_exp": "⚙️ SHAP Model Parameters (GBRT — Regression & CV)",
+        "reg_params_rf_exp": "⚙️ Random Forest Model Parameters (RF — Regression & CV)",
+        "reg_params_global_shap": "**Global SHAP Classifier Parameters (Log-odds GBDT → Biopsy)**",
+        "reg_params_global_rf": "**Global Random Forest Classifier Parameters (Gini → Biopsy)**",
+        "reg_p_nest": "Number of trees (n_estimators)",
+        "reg_p_lr": "Learning rate (learning_rate)",
+        "reg_p_depth": "Max tree depth (max_depth)",
+        "reg_p_leaf": "Min samples per leaf (min_samples_leaf)",
+        "reg_p_l2": "L2 regularization (l2_reg λ)",
+        "reg_p_cv": "Cross-validation folds (cv_folds)",
+        "reg_p_seed": "Random seed (seed)",
+        "reg_p_test_size": "Test split ratio (test_size)",
+        "reg_p_max_feat": "Feature subsampling (max_features)",
+        "reg_p_active_summary": "📋 **Active configuration:** {summary}",
+        "reg_rf_gor1_math_exp": "📐 Mathematical Formulation & Step-by-Step Decomposition of RF-GOR1 (Y = mx + c)",
+        "reg_rf_gor1_math_intro": (
+            "**Goal:** approximate Random Forest to the modified General Orthogonal Regression **GOR1 (Das et al., 2018)** "
+            "to mitigate attenuation bias under measurement error in $X$, reduce RF out-of-sample overfitting, "
+            "and express the predictor explicitly in **$Y = mx + c$ form plus an orthogonal non-linear correction**."
+        ),
+        "reg_rf_gor1_step1": (
+            "**Step 1 — Weighted orthogonal projection & GOR1 line (Das et al., 2018):**  \n"
+            "Starting from the conventional orthogonal line **GOR2** ($\\beta_0, \\beta_1$) and error-variance ratio $\\eta = \\sigma_y^2 / \\sigma_x^2$, "
+            "each observation $X_i$ is projected onto GOR2 to obtain the de-attenuated coordinate $x_i$, then bridged linearly via $x_i = a X_i + b$:"
+        ),
+        "reg_rf_gor1_step2": (
+            "**Step 2 — De-attenuated Random Forest & convex coupling with GOR1:**  \n"
+            "Fit the Random Forest $\\hat{f}_{\\text{RF}}^{\\star}(x) = \\frac{1}{B}\\sum_{k=1}^{B} T_k(x)$ on the projected pairs $(x_i, Y_i)$ "
+            "(instead of noisy $X_i$) and combine it convexly with GOR1 using structural weight $\\alpha \\in [0, 1]$:"
+        ),
+        "reg_rf_gor1_step3": (
+            "**Step 3 — Orthogonal decomposition of $\\hat{f}_{\\text{RF}}^{\\star}(aX + b)$ into line + non-linear residual:**  \n"
+            "Let $y_{\\text{RF}}(X) = \\hat{f}_{\\text{RF}}^{\\star}(aX + b)$. Extract its exact OLS linear trend on $X$ "
+            "($m_{\\text{RF},X}, c_{\\text{RF},X}$) and express it on the bridge coordinate $x = aX + b$ "
+            "($m_{\\text{RF}}^{\\star} = m_{\\text{RF},X}/a$, $c_{\\text{RF}}^{\\star} = c_{\\text{RF},X} - m_{\\text{RF}}^{\\star}b$), "
+            "splitting linear trend and pure non-linear deviation $\\delta_{\\text{RF}}^{\\star}$:"
+        ),
+        "reg_rf_gor1_step3_ortho": (
+            "By $L_2$ least-squares optimality, the non-linear residual $\\delta_{\\text{RF}}^{\\star}$ satisfies exact "
+            "**zero mean** and **orthogonality (zero covariance) with $X$**:"
+        ),
+        "reg_rf_gor1_step4": (
+            "**Step 4 — Algebraic substitution & grouping into $Y = mx + c$:**  \n"
+            "Substituting Step 3 into Step 2 and grouping the **$X$-terms** (slope $m$), the **constant terms** (intercept $c$), "
+            "and the **non-linear correction**:"
+        ),
+        "reg_rf_gor1_step4_final": (
+            "Yielding the **exact $Y = mx + c$ decomposition** with closed-form coefficients:"
+        ),
+        "reg_rf_gor1_glossary": (
+            "**Symbol glossary:**\n\n"
+            "| Symbol | Meaning |\n"
+            "|---|---|\n"
+            "| $X,\\; Y$ | Observed variables with measurement error ($\\eta = \\sigma_y^2/\\sigma_x^2$). |\n"
+            "| $x_i = aX_i + b$ | GOR1 de-attenuated coordinate and its linear bridge from observed $X$. |\n"
+            "| $m_{\\text{GOR1}},\\; c_{\\text{GOR1}}$ | GOR1 slope and intercept ($\\beta_1 a$ and $\\beta_1 b + \\beta_0$). |\n"
+            "| $\\hat{f}_{\\text{RF}}^{\\star}(x)$ | Random Forest fitted on $(x_i, Y_i)$ (de-attenuated axis). |\n"
+            "| $m_{\\text{RF}}^{\\star},\\; c_{\\text{RF}}^{\\star}$ | Linear trend slope and intercept of the forest on $x = aX + b$. |\n"
+            "| $\\delta_{\\text{RF}}^{\\star}(aX+b)$ | Pure non-linear deviation of the forest (mean $0$, covariance $0$ with $X$). |\n"
+            "| $\\alpha \\in [0, 1]$ | Structural weight: $\\alpha=0$ (pure projected RF), $0<\\alpha<1$ (hybrid), $\\alpha=1$ (exact GOR1). |"
+        ),
+        "reg_rf_gor1_math_note": (
+            "**Boundary regimes:** when $\\alpha = 0$, this yields **pure RF on the GOR1-projected axis**; "
+            "when $0 < \\alpha < 1$, it gives the **adapted line $Y = m_{\\text{RF-GOR1}}X + c_{\\text{RF-GOR1}}$ plus the attenuated non-linear term $(1-\\alpha)\\delta_{\\text{RF}}^{\\star}$**; "
+            "when $\\alpha = 1$, $(1-\\alpha)\\delta = 0$, $m = m_{\\text{GOR1}}$, $c = c_{\\text{GOR1}}$, and it **converges identically to GOR1** ($\\text{RMSE}_{\\text{vs GOR1}} = 0$)."
+        ),
+        "reg_rf_gor1_params_exp": "⚙️ RF Approximated to GOR1 Parameters (RF-GOR1)",
+        "reg_p_alpha": "GOR1 approximation weight (α)",
+        "reg_rf_gor1_metric": "RF-GOR1 Eff. Slope",
+        "reg_rf_gor1_delta": "ΔGOR1 = {val:+.4f}",
+        "reg_rf_gor1_eq_box": (
+            "**Composite formula on observed $X$:** "
+            "$\\hat{{Y}}_{{\\text{{RF-GOR1}}}}(X) = {w_rf:.2f}\\,\\hat{{f}}_{{\\text{{RF}}}}^{{\\star}}({a:.4f}X {b:+.4f}) + "
+            "{alpha:.2f}\\,({b1:.4f}X {b0:+.4f})$  \n"
+            "**Adapted $Y = mx + c$ formula:** $\\hat{{Y}} = {eb1:.4f}X {eb0:+.4f}$ "
+            "· **Linear fidelity $R^2$:** `{fid:.4f}` (RMSE vs full model: `{lin_rmse:.4f}`) "
+            "· **$L_2$ distance to GOR1 (`RMSE_vs_GOR1`):** `{dist:.4f}` (vs. `{dist_rf:.4f}` for standard RF)"
+        ),
+        "reg_rf_gor1_mxc_title": "##### 📐 Adapted $Y = mx + c$ Formula for RF-GOR1 & Interactive Evaluator",
+        "reg_rf_gor1_mxc_deriv": (
+            "- **Slope $m$:** $m = {w_rf:.2f}\\cdot({m_rf:.4f}\\cdot{a:.4f}) + {alpha:.2f}\\cdot({m_g1:.4f}) = \\mathbf{{{m:.4f}}}$  \n"
+            "- **Intercept $c$:** $c = {w_rf:.2f}\\cdot({m_rf:.4f}\\cdot({b:.4f}) {c_rf:+.4f}) + {alpha:.2f}\\cdot({c_g1:.4f}) = \\mathbf{{{c:.4f}}}$  \n"
+            "- **Closed-form line:** `{formula}`"
+        ),
+        "reg_rf_gor1_calc_x": "Test X value in Y = mx + c",
+        "reg_rf_gor1_calc_lin": "Linear Y (mX + c)",
+        "reg_rf_gor1_calc_nl": "Non-linear term (1−α)·δ",
+        "reg_rf_gor1_calc_full": "Full RF-GOR1 Y",
+        "reg_rf_gor1_calc_gor1": "GOR1 Reference",
+        "reg_latex_caption_rf_gor1": "Mathematical approximation RF-GOR1 vs SLR, GOR2, GOR1, and RF ($\\eta={eta:g}$).",
         "reg_uci_missing_err": "UCI dataset file not found at `{path}`.",
         "reg_xlabel_default": "Manual nuclear area X (µm²)",
         "reg_ylabel_default": "Auto-segmented nuclear area Y (µm²)",
@@ -604,6 +792,12 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_dl_csv": "⬇️ CSV Table",
         "reg_dl_tex": "⬇️ LaTeX Table",
         "reg_dl_png": "⬇️ PNG Figure (300 DPI)",
+        "reg_dl_analysis_md": "⬇️ Comparative Analysis (.md)",
+        "reg_analysis_header": "#### 📊 Comparative Analysis by Model",
+        "reg_analysis_matrix_title": "**Criteria Summary Matrix**",
+        "reg_analysis_strengths": "**Strengths:**",
+        "reg_analysis_limitations": "**Limitations:**",
+        "reg_analysis_when": "**When to use:**",
         "reg_sens_header": "#### Sensitivity analysis to η",
         "reg_sens_select": "Select at least one η value.",
         "reg_dl_sens": "⬇️ Sensitivity CSV",

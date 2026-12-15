@@ -25,6 +25,7 @@ METHOD_STYLES: Dict[str, Dict[str, object]] = {
     "GOR1": {"color": "#2ca02c", "linestyle": "-", "linewidth": 2.4},
     "SHAP": {"color": "#7c3aed", "linestyle": "-", "linewidth": 2.3},
     "RF": {"color": "#ea580c", "linestyle": ":", "linewidth": 2.6},
+    "RF-GOR1": {"color": "#0d9488", "linestyle": "-", "linewidth": 2.6},
 }
 
 
@@ -277,6 +278,129 @@ def plot_regression_with_rf(
     )
 
 
+def plot_regression_with_rf_gor1(
+    x: ArrayLike,
+    y: ArrayLike,
+    linear_results: Dict[str, RegressionResult],
+    rf_result: object,
+    rf_gor1_result: object,
+    x_label: str = "Age (X)",
+    y_label: str = "Num of pregnancies (Y)",
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Grafica la aproximación matemática RF-GOR1 frente a GOR1, RF estándar, SLR y GOR2."""
+    is_en = lang == "en"
+    x_arr = np.asarray(x, dtype=float)
+    y_arr = np.asarray(y, dtype=float)
+    pad = 0.04 * (x_arr.max() - x_arr.min())
+    grid = np.linspace(x_arr.min() - pad, x_arr.max() + pad, 240)
+
+    fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.5))
+
+    # Panel A: Curvas ajustadas
+    ax = axes[0]
+    obs_lbl = f"Observations (n={x_arr.size})" if is_en else f"Observaciones (n={x_arr.size})"
+    ax.scatter(
+        x_arr, y_arr, s=20, alpha=0.40, color="0.45", edgecolor="white", linewidth=0.35, label=obs_lbl, zorder=2
+    )
+    for name in ("SLR", "GOR1"):
+        if name in linear_results:
+            r = linear_results[name]
+            ax.plot(
+                grid, r.predict(grid), label=f"{name}: y = {r.intercept:.2f} + {r.slope:.3f}x",
+                zorder=4, **METHOD_STYLES[name],  # type: ignore[arg-type]
+            )
+    # Solo dibujar GOR2 si no explota fuera de escala (>3x rango de Y)
+    if "GOR2" in linear_results:
+        r2 = linear_results["GOR2"]
+        y_g2 = r2.predict(grid)
+        y_span = max(1.0, float(y_arr.max() - y_arr.min()))
+        if float(np.max(np.abs(y_g2 - y_arr.mean()))) < 2.5 * y_span:
+            ax.plot(
+                grid, y_g2, label=f"GOR2: y = {r2.intercept:.2f} + {r2.slope:.3f}x",
+                zorder=3, **METHOD_STYLES["GOR2"],  # type: ignore[arg-type]
+            )
+
+    y_rf = rf_result.predict(grid)  # type: ignore[attr-defined]
+    y_rf_g1 = rf_gor1_result.predict(grid)  # type: ignore[attr-defined]
+    eff_rf = getattr(rf_result, "effective_slope", float("nan"))
+    eff_rfg1 = getattr(rf_gor1_result, "effective_slope", float("nan"))
+    alpha_val = getattr(rf_gor1_result, "alpha", 0.5)
+    eta = getattr(rf_gor1_result, "eta", 1.0)
+
+    ax.plot(
+        grid, y_rf,
+        label=(f"RF (std): eff. slope={eff_rf:.3f}" if is_en else f"RF (estándar): pend. ef.={eff_rf:.3f}"),
+        zorder=5, **METHOD_STYLES["RF"],  # type: ignore[arg-type]
+    )
+    ax.plot(
+        grid, y_rf_g1,
+        label=(f"RF-GOR1 (α={alpha_val:.2f}): eff. slope={eff_rfg1:.3f}" if is_en else f"RF-GOR1 (α={alpha_val:.2f}): pend. ef.={eff_rfg1:.3f}"),
+        zorder=6, **METHOD_STYLES["RF-GOR1"],  # type: ignore[arg-type]
+    )
+    if hasattr(rf_gor1_result, "predict_linear"):
+        y_rfg1_lin = rf_gor1_result.predict_linear(grid)  # type: ignore[attr-defined]
+        eff_c = getattr(rf_gor1_result, "effective_intercept", float("nan"))
+        ax.plot(
+            grid,
+            y_rfg1_lin,
+            color="#115e59",
+            linestyle=":",
+            linewidth=1.9,
+            label=f"RF-GOR1 (Y=mx+c): {eff_rfg1:.3f}x {eff_c:+.2f}",
+            zorder=7,
+        )
+    ax.set_xlabel(x_label)
+    ax.set_ylabel(y_label)
+    ax.set_title(
+        f"(A) RF Approximation to GOR1 (η = {eta:g}, α = {alpha_val:.2f})"
+        if is_en
+        else f"(A) Aproximación de RF a GOR1 (η = {eta:g}, α = {alpha_val:.2f})"
+    )
+    ax.grid(alpha=0.3)
+    ax.legend(loc="upper left", fontsize=8.0, framealpha=0.92)
+
+    # Panel B: Desviación puntual respecto a la recta GOR1: y_hat(x) - y_GOR1(x)
+    ax_d = axes[1]
+    y_gor1_grid = linear_results["GOR1"].predict(grid)
+    y_gor1_obs = linear_results["GOR1"].predict(x_arr)
+    ax_d.axhline(0.0, color="#2ca02c", linestyle="-", linewidth=2.0, label="GOR1 (referencia = 0)" if not is_en else "GOR1 (reference = 0)")
+
+    rmse_slr = float(np.sqrt(np.mean((linear_results["SLR"].predict(x_arr) - y_gor1_obs) ** 2)))
+    rmse_rf = float(np.sqrt(np.mean((rf_result.predict(x_arr) - y_gor1_obs) ** 2)))  # type: ignore[attr-defined]
+    rmse_rfg1 = float(np.sqrt(np.mean((rf_gor1_result.predict(x_arr) - y_gor1_obs) ** 2)))  # type: ignore[attr-defined]
+
+    ax_d.plot(
+        grid, linear_results["SLR"].predict(grid) - y_gor1_grid,
+        label=f"SLR − GOR1 (RMSE={rmse_slr:.3f})", zorder=3, **METHOD_STYLES["SLR"],  # type: ignore[arg-type]
+    )
+    ax_d.plot(
+        grid, y_rf - y_gor1_grid,
+        label=f"RF − GOR1 (RMSE={rmse_rf:.3f})", zorder=4, **METHOD_STYLES["RF"],  # type: ignore[arg-type]
+    )
+    ax_d.plot(
+        grid, y_rf_g1 - y_gor1_grid,
+        label=f"RF-GOR1 − GOR1 (RMSE={rmse_rfg1:.3f})", zorder=5, **METHOD_STYLES["RF-GOR1"],  # type: ignore[arg-type]
+    )
+    ax_d.set_xlabel(x_label)
+    ax_d.set_ylabel("ŷ(x) − ŷ_GOR1(x)")
+    ax_d.set_title(
+        "(B) Pointwise Deviation from GOR1 Line"
+        if is_en
+        else "(B) Desviación Puntual respecto a la Recta GOR1"
+    )
+    ax_d.grid(alpha=0.3)
+    ax_d.legend(loc="upper left", fontsize=8.0, framealpha=0.92)
+
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
 def plot_global_shap_attribution(
     ranking: pd.DataFrame,
     selected_pair: Tuple[str, str] = ("Age", "Num of pregnancies"),
@@ -384,7 +508,7 @@ def plot_eta_sensitivity_with_shap(
     """Grafica pendiente (o efectiva), RMSE en muestra y CV RMSE vs ``eta`` para SLR, GOR2, GOR1 y el modelo ML presente."""
     is_en = lang == "en"
     df = sensitivity.reset_index()
-    present = [m for m in ("SLR", "GOR2", "GOR1", "SHAP", "RF") if m in set(df["method"])]
+    present = [m for m in ("SLR", "GOR2", "GOR1", "SHAP", "RF", "RF-GOR1") if m in set(df["method"])]
     fig, axes = plt.subplots(1, 3, figsize=(14.6, 4.5))
 
     for name in present:
