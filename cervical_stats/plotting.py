@@ -1,9 +1,9 @@
-"""Visualización de alta resolución (300 DPI) para la comparación SLR/GOR2/GOR1."""
+"""Visualización de alta resolución (300 DPI) para SLR/GOR2/GOR1 y comparación con SHAP."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Optional, Union
+from typing import Dict, Optional, Tuple, Union
 
 import matplotlib
 
@@ -23,6 +23,7 @@ METHOD_STYLES: Dict[str, Dict[str, object]] = {
     "SLR": {"color": "#1f77b4", "linestyle": "--", "linewidth": 2.0},
     "GOR2": {"color": "#d62728", "linestyle": "-.", "linewidth": 2.0},
     "GOR1": {"color": "#2ca02c", "linestyle": "-", "linewidth": 2.4},
+    "SHAP": {"color": "#7c3aed", "linestyle": "-", "linewidth": 2.4},
 }
 
 
@@ -39,18 +40,7 @@ def plot_regression_comparison(
     dpi: int = 300,
     lang: str = "es",
 ) -> plt.Figure:
-    """Grafica datos observados, recta verdadera (opcional) y rectas ajustadas.
-
-    Args:
-        x, y: Datos observados.
-        results: Salida de :func:`fit_all`.
-        true_slope, true_intercept: Recta verdadera (solo datos sintéticos).
-        save_path: Si se indica, guarda la figura (PNG/PDF) con ``dpi``.
-        lang: Idioma de las etiquetas (``"es"`` o ``"en"``).
-
-    Returns:
-        La figura de matplotlib (el llamador decide si cerrarla).
-    """
+    """Grafica datos observados, recta verdadera (opcional) y rectas ajustadas."""
     is_en = lang == "en"
     obs_lbl = f"Observations (n={np.asarray(x).size})" if is_en else f"Observaciones (n={np.asarray(x).size})"
     true_prefix = "True" if is_en else "Verdadera"
@@ -62,17 +52,30 @@ def plot_regression_comparison(
     grid = np.linspace(x_arr.min() - pad, x_arr.max() + pad, 200)
 
     fig, ax = plt.subplots(figsize=(7.5, 6.0))
-    ax.scatter(x_arr, y_arr, s=22, alpha=0.6, color="0.35", edgecolor="white", linewidth=0.4,
-               label=obs_lbl, zorder=2)
+    ax.scatter(
+        x_arr, y_arr, s=22, alpha=0.6, color="0.35", edgecolor="white", linewidth=0.4, label=obs_lbl, zorder=2
+    )
     if true_slope is not None and true_intercept is not None:
-        ax.plot(grid, true_intercept + true_slope * grid, color="black", linewidth=1.6, linestyle=":",
-                label=f"{true_prefix}: y = {true_intercept:.2f} + {true_slope:.3f}x", zorder=3)
+        ax.plot(
+            grid,
+            true_intercept + true_slope * grid,
+            color="black",
+            linewidth=1.6,
+            linestyle=":",
+            label=f"{true_prefix}: y = {true_intercept:.2f} + {true_slope:.3f}x",
+            zorder=3,
+        )
     for name in METHODS:
         if name not in results:
             continue
         r = results[name]
-        ax.plot(grid, r.predict(grid), label=f"{name}: y = {r.intercept:.2f} + {r.slope:.3f}x",
-                zorder=4, **METHOD_STYLES[name])  # type: ignore[arg-type]
+        ax.plot(
+            grid,
+            r.predict(grid),
+            label=f"{name}: y = {r.intercept:.2f} + {r.slope:.3f}x",
+            zorder=4,
+            **METHOD_STYLES[name],  # type: ignore[arg-type]
+        )
     eta = next((r.eta for r in results.values() if r.eta is not None), None)
     ax.set_xlabel(x_label)
     ax.set_ylabel(y_label)
@@ -93,12 +96,7 @@ def plot_eta_sensitivity(
     dpi: int = 300,
     lang: str = "es",
 ) -> plt.Figure:
-    """Grafica pendiente y RMSE de cada método en función de ``eta``.
-
-    Args:
-        sensitivity: Salida de :func:`cervical_stats.metrics.eta_sensitivity`.
-        lang: Idioma de las etiquetas (``"es"`` o ``"en"``).
-    """
+    """Grafica pendiente y RMSE de cada método en función de ``eta``."""
     is_en = lang == "en"
     df = sensitivity.reset_index()
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
@@ -120,6 +118,212 @@ def plot_eta_sensitivity(
         ax.grid(alpha=0.3)
         ax.legend(fontsize=9)
     fig.suptitle("Sensitivity analysis to η" if is_en else "Análisis de sensibilidad a η")
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_regression_with_shap(
+    x: ArrayLike,
+    y: ArrayLike,
+    linear_results: Dict[str, RegressionResult],
+    shap_result: object,
+    x_label: str = "Age (X)",
+    y_label: str = "Num of pregnancies (Y)",
+    title: Optional[str] = None,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Grafica SLR, GOR2, GOR1 y el modelo no lineal SHAP (GBRT) + perfiles de atribución SHAP."""
+    is_en = lang == "en"
+    x_arr = np.asarray(x, dtype=float)
+    y_arr = np.asarray(y, dtype=float)
+    pad = 0.04 * (x_arr.max() - x_arr.min())
+    grid = np.linspace(x_arr.min() - pad, x_arr.max() + pad, 240)
+    x_mean = float(x_arr.mean())
+
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 5.4))
+
+    # Panel A: Ajuste en espacio original (X, Y)
+    ax = axes[0]
+    obs_lbl = f"Observations (n={x_arr.size})" if is_en else f"Observaciones (n={x_arr.size})"
+    ax.scatter(
+        x_arr, y_arr, s=20, alpha=0.45, color="0.40", edgecolor="white", linewidth=0.35, label=obs_lbl, zorder=2
+    )
+    for name in METHODS:
+        if name not in linear_results:
+            continue
+        r = linear_results[name]
+        ax.plot(
+            grid,
+            r.predict(grid),
+            label=f"{name}: y = {r.intercept:.2f} + {r.slope:.3f}x",
+            zorder=4,
+            **METHOD_STYLES[name],  # type: ignore[arg-type]
+        )
+
+    y_shap_grid = shap_result.predict(grid)  # type: ignore[attr-defined]
+    eff_s = getattr(shap_result, "effective_slope", float("nan"))
+    shap_lbl = (
+        f"SHAP (GBRT): eff. slope={eff_s:.3f}" if is_en else f"SHAP (GBRT): pend. ef.={eff_s:.3f}"
+    )
+    ax.plot(grid, y_shap_grid, label=shap_lbl, zorder=5, **METHOD_STYLES["SHAP"])  # type: ignore[arg-type]
+
+    eta = next((r.eta for r in linear_results.values() if r.eta is not None), None)
+    ax.set_xlabel(x_label)
+    ax.set_ylabel(y_label)
+    if title:
+        ax.set_title(title)
+    else:
+        eta_txt = f" (η = {eta:g})" if eta is not None else ""
+        ax.set_title(
+            f"(A) SLR vs GOR2 vs GOR1 vs SHAP{eta_txt}"
+            if is_en
+            else f"(A) Ajuste: SLR vs GOR2 vs GOR1 vs SHAP{eta_txt}"
+        )
+    ax.grid(alpha=0.3)
+    ax.legend(loc="upper left", fontsize=8.2, framealpha=0.92)
+
+    # Panel B: Curvas de atribución SHAP phi_X(x)
+    ax_s = axes[1]
+    ax_s.axhline(0.0, color="#64748b", linestyle=":", linewidth=1.0)
+    for name in METHODS:
+        if name not in linear_results:
+            continue
+        r = linear_results[name]
+        phi_lin = r.slope * (grid - x_mean)
+        mean_abs = float(np.mean(np.abs(r.slope * (x_arr - x_mean))))
+        ax_s.plot(
+            grid,
+            phi_lin,
+            label=f"{name} LinearSHAP (mean|φ|={mean_abs:.3f})",
+            zorder=4,
+            **METHOD_STYLES[name],  # type: ignore[arg-type]
+        )
+
+    phi_shap_grid = shap_result.shap_values(grid)  # type: ignore[attr-defined]
+    phi_shap_obs = shap_result.shap_values(x_arr)  # type: ignore[attr-defined]
+    mean_abs_shap = float(np.mean(np.abs(phi_shap_obs)))
+    ax_s.plot(
+        grid,
+        phi_shap_grid,
+        label=f"SHAP (GBRT) TreeSHAP (mean|φ|={mean_abs_shap:.3f})",
+        zorder=5,
+        **METHOD_STYLES["SHAP"],  # type: ignore[arg-type]
+    )
+    ax_s.set_xlabel(x_label)
+    ax_s.set_ylabel(
+        f"SHAP attribution φ(x) on {y_label}" if is_en else f"Atribución SHAP φ(x) sobre {y_label}"
+    )
+    ax_s.set_title(
+        "(B) Exact SHAP Attribution Profile φ(x)"
+        if is_en
+        else "(B) Perfil de Atribución SHAP Exacta φ(x)"
+    )
+    ax_s.grid(alpha=0.3)
+    ax_s.legend(loc="upper left", fontsize=8.0, framealpha=0.92)
+
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_global_shap_attribution(
+    ranking: pd.DataFrame,
+    selected_pair: Tuple[str, str] = ("Age", "Num of pregnancies"),
+    top_n: int = 12,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Gráfico de barras horizontales de atribución global TreeSHAP (estilo Figura 8)."""
+    is_en = lang == "en"
+    sub = ranking.head(top_n).iloc[::-1]
+    sel_set = set(selected_pair)
+    colors = ["#2563eb" if f in sel_set else "#dc2626" for f in sub["feature"]]
+
+    fig, ax = plt.subplots(figsize=(8.4, 5.2))
+    bars = ax.barh(
+        sub["feature"], sub["mean_abs_shap"], color=colors, alpha=0.88, edgecolor="#1e293b", linewidth=0.5
+    )
+    max_val = float(sub["mean_abs_shap"].max()) if len(sub) else 1.0
+    for bar, pct in zip(bars, sub["share_pct"]):
+        w = bar.get_width()
+        ax.text(
+            w + max_val * 0.015,
+            bar.get_y() + bar.get_height() / 2.0,
+            f"{w:.3f} ({pct:.1f}%)",
+            va="center",
+            fontsize=8.0,
+        )
+
+    ax.set_xlabel(
+        "Mean |SHAP| Impact on Prediction (log-odds)"
+        if is_en
+        else "Impacto Medio |SHAP| en Predicción (log-odds)"
+    )
+    ax.set_ylabel("Clinical Risk Factors (UCI Dataset)" if is_en else "Factores de Riesgo Clínicos (Dataset UCI)")
+    ax.set_title(
+        f"Global TreeSHAP Attribution — Selected Pair in Blue ({selected_pair[0]} vs {selected_pair[1]})"
+        if is_en
+        else f"Atribución Global TreeSHAP — Par Seleccionado en Azul ({selected_pair[0]} vs {selected_pair[1]})"
+    )
+    ax.set_xlim(0.0, max_val * 1.32)
+    ax.grid(axis="x", linestyle="--", alpha=0.35)
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_eta_sensitivity_with_shap(
+    sensitivity: pd.DataFrame,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Grafica pendiente (o efectiva), RMSE en muestra y CV RMSE vs ``eta`` para SLR, GOR2, GOR1 y SHAP."""
+    is_en = lang == "en"
+    df = sensitivity.reset_index()
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.4))
+
+    for name in ("SLR", "GOR2", "GOR1", "SHAP"):
+        sub = df[df["method"] == name].sort_values("eta")
+        if sub.empty:
+            continue
+        style = {k: v for k, v in METHOD_STYLES[name].items() if k != "linestyle"}
+        ls = "--" if name in {"SLR", "SHAP"} else "-"
+        axes[0].plot(sub["eta"], sub["slope"], marker="o", linestyle=ls, label=name, **style)  # type: ignore[arg-type]
+        axes[1].plot(sub["eta"], sub["RMSE"], marker="o", linestyle=ls, label=name, **style)  # type: ignore[arg-type]
+        if "CV_RMSE" in sub.columns:
+            axes[2].plot(sub["eta"], sub["CV_RMSE"], marker="s", linestyle=ls, label=name, **style)  # type: ignore[arg-type]
+
+    ylabs = (
+        ("Slope / Effective Slope", "In-Sample RMSE", "5-Fold CV RMSE")
+        if is_en
+        else ("Pendiente / Pendiente efectiva", "RMSE en muestra", "RMSE Validación Cruzada (5-fold)")
+    )
+    xlab = "η = σ²_y / σ²_x (assumed)" if is_en else "η = σ²_y / σ²_x (supuesto)"
+    for ax, ylab in zip(axes, ylabs):
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(sorted(df["eta"].unique()))
+        ax.get_xaxis().set_major_formatter(mticker.ScalarFormatter())
+        ax.set_xlabel(xlab)
+        ax.set_ylabel(ylab)
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8.5)
+
+    fig.suptitle(
+        "Sensitivity Analysis to η: SLR vs GOR2 vs GOR1 vs SHAP (GBRT)"
+        if is_en
+        else "Análisis de Sensibilidad a η: SLR vs GOR2 vs GOR1 vs SHAP (GBRT)"
+    )
     fig.tight_layout()
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)

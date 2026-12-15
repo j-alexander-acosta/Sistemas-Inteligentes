@@ -31,14 +31,28 @@ import pandas as pd
 import streamlit as st
 
 from cervical_stats import (
+    DEFAULT_UCI_CSV,
+    RECOMMENDED_SHAP_PAIRS,
+    bootstrap_comparison_with_shap,
     bootstrap_parameters,
     compare_methods,
+    compare_with_shap,
+    compute_global_shap_ranking,
     eta_sensitivity,
+    eta_sensitivity_with_shap,
     fit_all,
     generate_synthetic_cervical_data,
     load_paired_csv,
+    load_uci_cervical_dataset,
+    load_uci_pair,
 )
-from cervical_stats.plotting import plot_eta_sensitivity, plot_regression_comparison
+from cervical_stats.plotting import (
+    plot_eta_sensitivity,
+    plot_eta_sensitivity_with_shap,
+    plot_global_shap_attribution,
+    plot_regression_comparison,
+    plot_regression_with_shap,
+)
 from cervical_stats.synthetic_data import X_COL, X_TRUE_COL, Y_COL
 
 from si_module.content import (
@@ -462,8 +476,15 @@ def _fig_to_png_bytes(fig: Any, dpi: int = 300) -> bytes:
     return buf.getvalue()
 
 
+@st.cache_data(show_spinner=False)
+def _cached_uci_dataset_and_shap() -> Tuple[pd.DataFrame, Any]:
+    df_uci = load_uci_cervical_dataset(DEFAULT_UCI_CSV)
+    report = compute_global_shap_ranking(df_uci, target_col="Biopsy", seed=42)
+    return df_uci, report
+
+
 def render_regression_lab() -> None:
-    """Laboratorio SLR vs GOR2 vs GOR1 (paquete `cervical_stats`)."""
+    """Laboratorio SLR vs GOR2 vs GOR1 vs SHAP (paquete `cervical_stats`)."""
     lang = _lang()
     st.subheader(_t("reg_title"))
     st.caption(_t("reg_caption"))
@@ -482,10 +503,14 @@ def render_regression_lab() -> None:
         )
         st.info(_t("reg_math_info"))
 
-    source_labels = {"synthetic": _t("reg_src_synth"), "csv": _t("reg_src_csv")}
+    source_labels = {
+        "synthetic": _t("reg_src_synth"),
+        "uci": _t("reg_src_uci"),
+        "csv": _t("reg_src_csv"),
+    }
     source = st.radio(
         _t("reg_source_label"),
-        ["synthetic", "csv"],
+        ["synthetic", "uci", "csv"],
         format_func=source_labels.__getitem__,
         horizontal=True,
         key="reg_source",
@@ -520,6 +545,59 @@ def render_regression_lab() -> None:
                 mime="text/csv",
                 key="reg_dl_synth",
             )
+    elif source == "uci":
+        if not DEFAULT_UCI_CSV.exists():
+            st.error(_t("reg_uci_missing_err", path=DEFAULT_UCI_CSV))
+            return
+        df_uci, global_report = _cached_uci_dataset_and_shap()
+        preset_labels = [f"{a}  vs  {b}  —  {desc}" for a, b, desc in RECOMMENDED_SHAP_PAIRS]
+        custom_pair = st.checkbox(_t("reg_uci_custom_pair"), value=False, key="reg_uci_custom")
+        if not custom_pair:
+            p_idx = st.selectbox(
+                _t("reg_uci_pair_preset"),
+                range(len(RECOMMENDED_SHAP_PAIRS)),
+                format_func=lambda i: preset_labels[i],
+                key="reg_uci_preset_idx",
+            )
+            x_col, y_col, _ = RECOMMENDED_SHAP_PAIRS[p_idx]
+        else:
+            numeric_cols = [c for c in df_uci.columns if df_uci[c].notna().sum() >= 10 and df_uci[c].nunique(dropna=True) > 2]
+            cx, cy = st.columns(2)
+            x_col = cx.selectbox(_t("reg_xcol"), numeric_cols, index=numeric_cols.index("Age") if "Age" in numeric_cols else 0, key="reg_uci_xcol")
+            y_default = numeric_cols.index("Num of pregnancies") if "Num of pregnancies" in numeric_cols else 1
+            y_col = cy.selectbox(_t("reg_ycol"), numeric_cols, index=y_default, key="reg_uci_ycol")
+            if x_col == y_col:
+                st.warning(_t("reg_diff_cols"))
+                return
+
+        with st.expander(_t("reg_uci_global_exp"), expanded=False):
+            st.caption(
+                _t("reg_uci_global_caption", auc=global_report.roc_auc_test, err=global_report.max_efficiency_error)
+            )
+            gc1, gc2 = st.columns([1.25, 1.0])
+            with gc1:
+                fig_g = plot_global_shap_attribution(
+                    global_report.ranking, selected_pair=(x_col, y_col), lang=lang
+                )
+                st.pyplot(fig_g)
+                plt.close(fig_g)
+            with gc2:
+                st.dataframe(
+                    global_report.ranking.head(10).style.format(
+                        {"mean_abs_shap": "{:.4f}", "share_pct": "{:.2f}%", "missing_pct": "{:.1f}%"}
+                    ),
+                    hide_index=True,
+                    width="stretch",
+                )
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            data = load_uci_pair(x_col=x_col, y_col=y_col, path=DEFAULT_UCI_CSV)
+        for w in caught:
+            st.caption(f"ℹ️ {w.message}")
+        x, y = data.x, data.y
+        x_label, y_label = f"{x_col} (X)", f"{y_col} (Y)"
+        st.caption(_t("reg_valid_pairs", valid=x.size, dropped=data.n_dropped))
     else:
         uploaded = st.file_uploader(_t("reg_upload"), type=["csv"], key="reg_upload")
         if uploaded is None:
@@ -527,7 +605,7 @@ def render_regression_lab() -> None:
             return
         raw = uploaded.getvalue()
         try:
-            preview = pd.read_csv(io.BytesIO(raw))
+            preview = pd.read_csv(io.BytesIO(raw), na_values=["?", " ? ", "NA", ""])
         except Exception as exc:  # noqa: BLE001 - mostrar cualquier error de lectura al usuario
             st.error(_t("reg_read_err", err=exc))
             return
@@ -543,14 +621,14 @@ def render_regression_lab() -> None:
             return
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            data = load_paired_csv(io.BytesIO(raw), x_col, y_col)
+            data = load_paired_csv(io.BytesIO(raw), x_col, y_col, na_values=["?", " ? ", "NA", ""])
         for w in caught:
             st.warning(str(w.message))
         x, y = data.x, data.y
         x_label, y_label = f"{x_col} (X)", f"{y_col} (Y)"
         st.caption(_t("reg_valid_pairs", valid=x.size, dropped=data.n_dropped))
 
-    ce1, ce2 = st.columns(2)
+    ce1, ce2, ce3 = st.columns([1.1, 1.4, 1.2])
     with ce1:
         eta = float(
             st.number_input(
@@ -564,75 +642,138 @@ def render_regression_lab() -> None:
             default=[0.5, 1.0, 2.0],
             key="reg_sens_etas",
         )
+    with ce3:
+        st.write("")
+        include_shap = st.checkbox(
+            _t("reg_shap_chk"),
+            value=(source == "uci"),
+            key=f"reg_include_shap_{source}",
+        )
 
+    shap_fit = None
     try:
-        fits = fit_all(x, y, eta)
-        table = compare_methods(x, y, eta=eta, results=fits, **truth)
+        if include_shap:
+            table, fits, shap_fit = compare_with_shap(x, y, eta=eta, cv_folds=5, seed=42)
+        else:
+            fits = fit_all(x, y, eta)
+            table = compare_methods(x, y, eta=eta, results=fits, **truth)
     except ValueError as exc:
         st.error(_t("reg_fit_err", err=exc))
         return
 
-    m1, m2, m3 = st.columns(3)
-    for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
-        delta = _t("reg_bias_delta", val=table.loc[name, "slope_bias"]) if truth else None
-        col.metric(_t("reg_slope_metric", name=name), f"{fits[name].slope:.4f}", delta, delta_color="off")
+    if include_shap and shap_fit is not None:
+        m1, m2, m3, m4 = st.columns(4)
+        for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
+            col.metric(
+                _t("reg_slope_metric", name=name),
+                f"{fits[name].slope:.4f}",
+                _t("reg_shap_delta", val=table.loc[name, "mean_abs_SHAP"]),
+                delta_color="off",
+            )
+        m4.metric(
+            _t("reg_shap_slope_metric"),
+            f"{shap_fit.effective_slope:.4f}",
+            _t("reg_shap_delta", val=table.loc["SHAP", "mean_abs_SHAP"]),
+            delta_color="off",
+        )
+    else:
+        m1, m2, m3 = st.columns(3)
+        for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
+            delta = _t("reg_bias_delta", val=table.loc[name, "slope_bias"]) if truth else None
+            col.metric(_t("reg_slope_metric", name=name), f"{fits[name].slope:.4f}", delta, delta_color="off")
 
-    g1, g2 = st.columns([1.25, 1.0])
-    with g1:
-        fig = plot_regression_comparison(
-            x, y, fits, x_label=x_label, y_label=y_label,
-            true_slope=truth.get("true_slope"), true_intercept=truth.get("true_intercept"),
-            lang=lang,
+    if include_shap and shap_fit is not None:
+        fig = plot_regression_with_shap(
+            x, y, fits, shap_fit, x_label=x_label, y_label=y_label, lang=lang
         )
         st.pyplot(fig)
         png_main = _fig_to_png_bytes(fig)
         plt.close(fig)
-    with g2:
+
         st.markdown(_t("reg_table_header", eta=eta))
         st.dataframe(table.drop(columns=["eta"]).T.style.format("{:.4f}"), width="stretch")
         best_rmse = table["RMSE"].idxmin()
-        msg = _t("reg_best_rmse", best=best_rmse)
-        if truth:
-            msg += _t("reg_best_true", best=table["RMSE_true_line"].idxmin())
-        st.caption(msg)
+        best_cv = table["CV_RMSE"].idxmin()
+        st.caption(_t("reg_best_rmse", best=best_rmse) + _t("reg_best_cv", best=best_cv))
+    else:
+        g1, g2 = st.columns([1.25, 1.0])
+        with g1:
+            fig = plot_regression_comparison(
+                x, y, fits, x_label=x_label, y_label=y_label,
+                true_slope=truth.get("true_slope"), true_intercept=truth.get("true_intercept"),
+                lang=lang,
+            )
+            st.pyplot(fig)
+            png_main = _fig_to_png_bytes(fig)
+            plt.close(fig)
+        with g2:
+            st.markdown(_t("reg_table_header", eta=eta))
+            st.dataframe(table.drop(columns=["eta"]).T.style.format("{:.4f}"), width="stretch")
+            best_rmse = table["RMSE"].idxmin()
+            msg = _t("reg_best_rmse", best=best_rmse)
+            if truth:
+                msg += _t("reg_best_true", best=table["RMSE_true_line"].idxmin())
+            st.caption(msg)
 
     latex = table.to_latex(
         float_format=lambda v: f"{v:.4f}",
-        caption=_t("reg_latex_caption", eta=eta),
-        label="tab:gor_comparison",
+        caption=_t("reg_latex_caption_shap" if include_shap else "reg_latex_caption", eta=eta),
+        label="tab:gor_vs_shap" if include_shap else "tab:gor_comparison",
     )
     d1, d2, d3 = st.columns(3)
     d1.download_button(_t("reg_dl_csv"), table.to_csv(float_format="%.4f").encode("utf-8"),
-                       file_name="comparison_table.csv", mime="text/csv", key="reg_dl_csv")
-    d2.download_button(_t("reg_dl_tex"), latex.encode("utf-8"), file_name="comparison_table.tex",
+                       file_name="comparison_table_shap.csv" if include_shap else "comparison_table.csv",
+                       mime="text/csv", key="reg_dl_csv")
+    d2.download_button(_t("reg_dl_tex"), latex.encode("utf-8"),
+                       file_name="comparison_table_shap.tex" if include_shap else "comparison_table.tex",
                        mime="text/x-tex", key="reg_dl_tex")
-    d3.download_button(_t("reg_dl_png"), png_main, file_name=f"comparison_eta_{eta:g}.png",
+    d3.download_button(_t("reg_dl_png"), png_main,
+                       file_name=f"comparison_shap_eta_{eta:g}.png" if include_shap else f"comparison_eta_{eta:g}.png",
                        mime="image/png", key="reg_dl_png")
 
     st.markdown(_t("reg_sens_header"))
     if not sens_etas:
         st.caption(_t("reg_sens_select"))
     else:
-        sens = eta_sensitivity(x, y, etas=sorted(sens_etas), **truth)
-        s1, s2 = st.columns([1.3, 1.0])
-        with s1:
-            fig_s = plot_eta_sensitivity(sens, true_slope=truth.get("true_slope"), lang=lang)
+        if include_shap:
+            sens = eta_sensitivity_with_shap(x, y, etas=sorted(sens_etas), cv_folds=5, seed=42)
+            fig_s = plot_eta_sensitivity_with_shap(sens, lang=lang)
             st.pyplot(fig_s)
             png_sens = _fig_to_png_bytes(fig_s)
             plt.close(fig_s)
-        with s2:
-            cols = ["slope", "intercept", "RMSE", "MAE"] + (["slope_bias", "RMSE_true_line"] if truth else [])
+            cols = ["slope", "intercept", "RMSE", "MAE", "CV_RMSE", "CV_R2", "mean_abs_SHAP"]
             st.dataframe(sens[cols].style.format("{:.4f}"), width="stretch")
-            st.download_button(_t("reg_dl_sens"), sens.to_csv(float_format="%.4f").encode("utf-8"),
-                               file_name="eta_sensitivity.csv", mime="text/csv", key="reg_dl_sens")
-            st.download_button(_t("reg_dl_sens_png"), png_sens, file_name="eta_sensitivity.png",
-                               mime="image/png", key="reg_dl_sens_png")
+            dc1, dc2 = st.columns(2)
+            dc1.download_button(_t("reg_dl_sens"), sens.to_csv(float_format="%.4f").encode("utf-8"),
+                                file_name="eta_sensitivity_shap.csv", mime="text/csv", key="reg_dl_sens")
+            dc2.download_button(_t("reg_dl_sens_png"), png_sens, file_name="eta_sensitivity_shap.png",
+                                mime="image/png", key="reg_dl_sens_png")
+        else:
+            sens = eta_sensitivity(x, y, etas=sorted(sens_etas), **truth)
+            s1, s2 = st.columns([1.3, 1.0])
+            with s1:
+                fig_s = plot_eta_sensitivity(sens, true_slope=truth.get("true_slope"), lang=lang)
+                st.pyplot(fig_s)
+                png_sens = _fig_to_png_bytes(fig_s)
+                plt.close(fig_s)
+            with s2:
+                cols = ["slope", "intercept", "RMSE", "MAE"] + (["slope_bias", "RMSE_true_line"] if truth else [])
+                st.dataframe(sens[cols].style.format("{:.4f}"), width="stretch")
+                st.download_button(_t("reg_dl_sens"), sens.to_csv(float_format="%.4f").encode("utf-8"),
+                                   file_name="eta_sensitivity.csv", mime="text/csv", key="reg_dl_sens")
+                st.download_button(_t("reg_dl_sens_png"), png_sens, file_name="eta_sensitivity.png",
+                                   mime="image/png", key="reg_dl_sens_png")
 
     st.markdown(_t("reg_boot_header"))
     if st.checkbox(_t("reg_boot_chk"), value=False, key="reg_boot"):
-        n_boot = st.slider(_t("reg_boot_n"), 200, 3000, 1000, 100, key="reg_nboot")
-        with st.spinner(_t("reg_boot_spin")):
-            boot = bootstrap_parameters(x, y, eta=eta, n_boot=n_boot, seed=0)
+        if include_shap:
+            n_boot = st.slider(_t("reg_boot_n"), 50, 500, 150, 50, key="reg_nboot")
+            with st.spinner(_t("reg_boot_spin")):
+                boot = bootstrap_comparison_with_shap(x, y, eta=eta, n_boot=n_boot, seed=42)
+        else:
+            n_boot = st.slider(_t("reg_boot_n"), 200, 3000, 1000, 100, key="reg_nboot")
+            with st.spinner(_t("reg_boot_spin")):
+                boot = bootstrap_parameters(x, y, eta=eta, n_boot=n_boot, seed=0)
         st.dataframe(boot.style.format("{:.4f}"), width="stretch")
 
 
