@@ -89,11 +89,12 @@ def main(argv: Optional[List[str]] = None) -> pd.DataFrame:
     plt.close(fig_g)
 
     print(
-        f"[global SHAP] target={global_report.target_col} | train={global_report.n_train} "
-        f"| test={global_report.n_test} | ROC-AUC(test)={global_report.roc_auc_test:.4f} "
+        f"[global SHAP + RF] target={global_report.target_col} | train={global_report.n_train} "
+        f"| test={global_report.n_test} | ROC-AUC GBDT={global_report.roc_auc_test:.4f} "
+        f"| ROC-AUC RF={global_report.rf_roc_auc_test:.4f} "
         f"| max_efficiency_error={global_report.max_efficiency_error:.2e}"
     )
-    print("\n=== Top 8 Atribución Global TreeSHAP (log-odds) ===")
+    print("\n=== Top 8 Atribución Global: TreeSHAP (GBDT) vs Gini (Random Forest) ===")
     print(global_report.ranking.head(8).to_string(index=False))
 
     # 2) Carga limpia del par de 2 preguntas seleccionadas (eliminación por pares sin imputar error)
@@ -105,11 +106,11 @@ def main(argv: Optional[List[str]] = None) -> pd.DataFrame:
     x, y = pair.x, pair.y
     print(f"\n[par seleccionado] X='{pair.x_name}' vs Y='{pair.y_name}' (n={x.size}, descartadas={pair.n_dropped})")
 
-    # 3) Comparación SLR vs GOR2 vs GOR1 vs SHAP para cada eta + figuras 300 DPI
+    # 3) Comparación SLR vs GOR2 vs GOR1 vs SHAP vs RF para cada eta + figuras 300 DPI
     etas = sorted(set(args.etas) | {args.eta})
     main_table: Optional[pd.DataFrame] = None
     for eta in etas:
-        table_e, lin_fits, shap_fit = compare_with_shap(
+        table_e, lin_fits, shap_fit, rf_fit = compare_with_shap(
             x, y, eta=eta, cv_folds=args.cv_folds, seed=args.seed
         )
         fig = plot_regression_with_shap(
@@ -117,6 +118,7 @@ def main(argv: Optional[List[str]] = None) -> pd.DataFrame:
             y,
             lin_fits,
             shap_fit,
+            rf_result=rf_fit,
             x_label=f"{pair.x_name} (X)",
             y_label=f"{pair.y_name} (Y)",
             save_path=out / f"comparison_eta_{eta:g}.png",
@@ -130,10 +132,10 @@ def main(argv: Optional[List[str]] = None) -> pd.DataFrame:
         main_table,
         out / "comparison_table_shap.csv",
         out / "comparison_table_shap.tex",
-        caption=f"Comparación SLR, GOR2, GOR1 y SHAP ({pair.x_name} vs {pair.y_name}, $\\eta={args.eta:g}$).",
-        label="tab:gor_vs_shap",
+        caption=f"Comparación SLR, GOR2, GOR1, SHAP y Random Forest ({pair.x_name} vs {pair.y_name}, $\\eta={args.eta:g}$).",
+        label="tab:gor_vs_shap_rf",
     )
-    print(f"\n=== Tabla comparativa SLR vs GOR2 vs GOR1 vs SHAP (eta = {args.eta:g}) ===")
+    print(f"\n=== Tabla comparativa SLR vs GOR2 vs GOR1 vs SHAP vs RF (eta = {args.eta:g}) ===")
     print(main_table)
 
     # 4) Análisis de sensibilidad a eta
@@ -142,8 +144,8 @@ def main(argv: Optional[List[str]] = None) -> pd.DataFrame:
         sens,
         out / "eta_sensitivity_shap.csv",
         out / "eta_sensitivity_shap.tex",
-        caption=f"Sensibilidad a $\\eta$: SLR, GOR2, GOR1 y SHAP ({pair.x_name} vs {pair.y_name}).",
-        label="tab:eta_sensitivity_shap",
+        caption=f"Sensibilidad a $\\eta$: SLR, GOR2, GOR1, SHAP y Random Forest ({pair.x_name} vs {pair.y_name}).",
+        label="tab:eta_sensitivity_shap_rf",
     )
     fig_s = plot_eta_sensitivity_with_shap(sens, save_path=out / "eta_sensitivity_shap.png")
     plt.close(fig_s)

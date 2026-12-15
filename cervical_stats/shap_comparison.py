@@ -1,25 +1,24 @@
-"""Comparación de modelos SLR, GOR2, GOR1 frente a Gradient Boosted Trees con TreeSHAP exacto.
+"""Comparación de modelos SLR, GOR2, GOR1 frente a SHAP (GBRT) y Random Forest (RF).
 
 Este módulo extiende ``cervical_stats`` para analizar el dataset clínico real
 ``risk_factors_cervical_cancer.csv`` (UCI Machine Learning Repository) y comparar:
 
-1. **Atribución Global TreeSHAP (clasificación de ``Biopsy`` en log-odds):**
-   Implementa un modelo de Gradient Boosted Trees de segundo orden (estilo XGBoost)
-   y el algoritmo exacto **TreeSHAP** (Lundberg et al., 2020, *Nature Machine Intelligence*)
-   con división estratificada entrenamiento/prueba **antes** de la imputación (sin fuga
-   de datos), reproduciendo el ranking global de factores de riesgo clínicos para
-   justificar la selección de 2 preguntas del cuestionario.
+1. **Atribución Global (clasificación de ``Biopsy``, estilo Figura 8):**
+   - **Panel A (TreeSHAP en log-odds):** Gradient Boosted Trees de segundo orden con
+     algoritmo exacto **TreeSHAP** (Lundberg et al., 2020, *Nature Machine Intelligence*).
+   - **Panel B (Random Forest — Reducción Media de Impureza de Gini):** bosque aleatorio
+     clasificador entrenado sobre la misma división estratificada 75/25 sin fuga de datos.
 
-2. **Comparación directa de 4 modelos sobre el par de preguntas $(X, Y)$:**
-   Compara ``SLR``, ``GOR2`` (Deming), ``GOR1`` (Das et al., 2018) y el modelo
-   no lineal ``SHAP (GBRT)`` usando:
-   - Métricas dentro de la muestra: ``slope`` (o pendiente efectiva equivalente en SHAP),
+2. **Comparación directa de 5 modelos sobre el par de preguntas $(X, Y)$:**
+   Compara ``SLR``, ``GOR2`` (Deming), ``GOR1`` (Das et al., 2018), ``SHAP`` (GBRT) y
+   ``RF`` (Random Forest Regressor) usando:
+   - Métricas dentro de la muestra: ``slope`` (o pendiente efectiva equivalente en SHAP/RF),
      ``intercept``, ``RMSE``, ``MAE``, ``R_xy``, ``R2``.
-   - Validación cruzada estratificada/aleatoria $k$-fold (``CV_RMSE``, ``CV_MAE``, ``CV_R2``)
-     reajustando los 4 modelos en cada pliegue.
+   - Validación cruzada $k$-fold estricta (``CV_RMSE``, ``CV_MAE``, ``CV_R2``) reajustando
+     los 5 modelos en cada pliegue.
    - Atribución SHAP exacta de $X$ para cada modelo (``mean_abs_SHAP``):
-     LinearSHAP analítico $\\phi_X(x_i) = \\beta_1 (x_i - \\bar X)$ para SLR/GOR2/GOR1
-     y TreeSHAP exacto $\\phi_X(x_i) = \\hat f(x_i) - \\mathbb{E}[\\hat f(X)]$ para GBRT.
+     LinearSHAP analítico $\\phi_X(x_i) = \\beta_1 (x_i - \\bar X)$ para SLR/GOR2/GOR1 y
+     TreeSHAP exacto $\\phi_X(x_i) = \\hat f(x_i) - \\mathbb{E}[\\hat f(X)]$ para GBRT y RF.
 """
 
 from __future__ import annotations
@@ -76,11 +75,11 @@ RECOMMENDED_SHAP_PAIRS: List[Tuple[str, str, str]] = [
     ),
 ]
 
-ALL_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "SHAP")
+ALL_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "SHAP", "RF")
 
 
 # ---------------------------------------------------------------------------
-# Árbol de decisión regularizado (2.º orden) + Algoritmo Exacto TreeSHAP
+# Árboles de decisión (2.º orden / MSE / Gini) + Algoritmo Exacto TreeSHAP
 # ---------------------------------------------------------------------------
 
 
@@ -198,6 +197,121 @@ def _build_second_order_tree(
         value=np.asarray(values, dtype=np.float64),
         cover=np.asarray(covers, dtype=np.float64),
     )
+
+
+def _build_gini_classification_tree(
+    X: NDArray[np.float64],
+    y: NDArray[np.float64],
+    sample_weight: NDArray[np.float64],
+    rng: np.random.Generator,
+    max_depth: int = 5,
+    min_samples_leaf: int = 5,
+    max_features: Optional[int] = None,
+    max_thresholds: int = 36,
+) -> Tuple[_TreeArrays, NDArray[np.float64]]:
+    """Entrena un árbol CART clasificador (impureza de Gini) y acumula reducciones ponderadas por variable."""
+    features: List[int] = []
+    thresholds: List[float] = []
+    lefts: List[int] = []
+    rights: List[int] = []
+    values: List[float] = []
+    covers: List[float] = []
+
+    n_total, n_features = X.shape
+    total_w = float(sample_weight.sum()) or 1.0
+    m_try = max(1, int(np.sqrt(n_features))) if max_features is None else max(1, min(max_features, n_features))
+    gini_decrease = np.zeros(n_features, dtype=float)
+
+    def _add_node(feat: int, thr: float, l_idx: int, r_idx: int, val: float, cov: float) -> int:
+        idx = len(features)
+        features.append(feat)
+        thresholds.append(thr)
+        lefts.append(l_idx)
+        rights.append(r_idx)
+        values.append(val)
+        covers.append(cov)
+        return idx
+
+    def _build(indices: NDArray[np.int64], depth: int) -> int:
+        n_node = indices.size
+        w_node = sample_weight[indices]
+        w_sum = float(w_node.sum())
+        w_pos = float(np.sum(w_node * y[indices]))
+        p_pos = w_pos / w_sum if w_sum > 0 else 0.0
+        gini_parent = 2.0 * p_pos * (1.0 - p_pos)
+        cov = float(n_node)
+
+        if depth >= max_depth or n_node < 2 * min_samples_leaf or gini_parent <= 1e-10:
+            return _add_node(-1, 0.0, -1, -1, p_pos, cov)
+
+        cand_feats = rng.choice(n_features, size=m_try, replace=False)
+        best_gain = 1e-9
+        best_feat = -1
+        best_thr = 0.0
+
+        for j in cand_feats:
+            xj = X[indices, j]
+            uniq = np.unique(xj)
+            if uniq.size <= 1:
+                continue
+            if uniq.size - 1 > max_thresholds:
+                qs = np.linspace(0.0, 1.0, max_thresholds + 2)[1:-1]
+                cand_thrs = np.unique(np.quantile(xj, qs))
+            else:
+                cand_thrs = 0.5 * (uniq[:-1] + uniq[1:])
+
+            order = np.argsort(xj, kind="mergesort")
+            x_sorted = xj[order]
+            w_sorted = w_node[order]
+            wp_sorted = w_sorted * y[indices[order]]
+            w_cum = np.cumsum(w_sorted)
+            wp_cum = np.cumsum(wp_sorted)
+
+            split_pos = np.searchsorted(x_sorted, cand_thrs, side="right")
+            valid = (split_pos >= min_samples_leaf) & (n_node - split_pos >= min_samples_leaf)
+            if not np.any(valid):
+                continue
+
+            pos_v = split_pos[valid]
+            thrs_v = cand_thrs[valid]
+            wl = w_cum[pos_v - 1]
+            wr = w_sum - wl
+            wpl = wp_cum[pos_v - 1]
+            wpr = w_pos - wpl
+
+            pl = np.where(wl > 0, wpl / wl, 0.0)
+            pr = np.where(wr > 0, wpr / wr, 0.0)
+            gl = 2.0 * pl * (1.0 - pl)
+            gr = 2.0 * pr * (1.0 - pr)
+            weighted_child = (wl * gl + wr * gr) / w_sum
+            gains = (w_sum / total_w) * (gini_parent - weighted_child)
+
+            idx_max = int(np.argmax(gains))
+            if float(gains[idx_max]) > best_gain:
+                best_gain = float(gains[idx_max])
+                best_feat = int(j)
+                best_thr = float(thrs_v[idx_max])
+
+        if best_feat == -1:
+            return _add_node(-1, 0.0, -1, -1, p_pos, cov)
+
+        gini_decrease[best_feat] += best_gain
+        node_idx = _add_node(best_feat, best_thr, -1, -1, 0.0, cov)
+        mask_left = X[indices, best_feat] <= best_thr
+        lefts[node_idx] = _build(indices[mask_left], depth + 1)
+        rights[node_idx] = _build(indices[~mask_left], depth + 1)
+        return node_idx
+
+    _build(np.arange(n_total, dtype=np.int64), depth=0)
+    tree = _TreeArrays(
+        feature=np.asarray(features, dtype=np.int64),
+        threshold=np.asarray(thresholds, dtype=np.float64),
+        left=np.asarray(lefts, dtype=np.int64),
+        right=np.asarray(rights, dtype=np.int64),
+        value=np.asarray(values, dtype=np.float64),
+        cover=np.asarray(covers, dtype=np.float64),
+    )
+    return tree, gini_decrease
 
 
 def _predict_tree(tree: _TreeArrays, X: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -331,7 +445,7 @@ def exact_tree_shap(
 
 
 # ---------------------------------------------------------------------------
-# Carga y Atribución Global SHAP del CSV clínico UCI (risk_factors_cervical_cancer.csv)
+# Carga y Atribución Global SHAP (GBDT) + Gini (Random Forest) del CSV UCI
 # ---------------------------------------------------------------------------
 
 
@@ -384,7 +498,7 @@ def _roc_auc_score(y_true: NDArray[np.float64], y_score: NDArray[np.float64]) ->
 
 @dataclass(frozen=True)
 class GlobalSHAPReport:
-    """Resumen de atribución global TreeSHAP en log-odds sobre el dataset UCI."""
+    """Resumen de atribución global TreeSHAP (GBDT) y Gini (Random Forest) sobre UCI."""
 
     ranking: pd.DataFrame
     target_col: str
@@ -392,6 +506,7 @@ class GlobalSHAPReport:
     n_test: int
     n_features: int
     roc_auc_test: float
+    rf_roc_auc_test: float
     base_value_log_odds: float
     max_efficiency_error: float
 
@@ -401,20 +516,22 @@ def compute_global_shap_ranking(
     target_col: str = "Biopsy",
     test_size: float = 0.25,
     n_estimators: int = 55,
+    rf_estimators: int = 80,
     learning_rate: float = 0.08,
     max_depth: int = 3,
     min_samples_leaf: int = 12,
     l2_reg: float = 3.0,
     seed: int = 42,
 ) -> GlobalSHAPReport:
-    """Calcula la atribución global TreeSHAP (log-odds) de las preguntas clínicas hacia ``target_col``.
+    """Calcula atribución global TreeSHAP (GBDT) e importancia Gini (Random Forest) hacia ``target_col``.
 
     Buenas prácticas aplicadas:
     - Excluye las 4 columnas diagnósticas objetivo (``Hinselmann``, ``Schiller``, ``Citology``,
       ``Biopsy``) del conjunto de predictores para evitar fuga de objetivo.
     - Realiza división estratificada entrenamiento/prueba **antes** de ajustar la imputación
       por mediana (ajustada solo en entrenamiento).
-    - Verifica numéricamente el axioma de eficiencia de TreeSHAP en el conjunto de prueba.
+    - Entrena tanto GBDT (log-odds + TreeSHAP exacto) como Random Forest (impureza de Gini)
+      sobre exactamente el mismo split y preprocesamiento.
     """
     if target_col not in df.columns:
         raise KeyError(f"Columna objetivo '{target_col}' no encontrada.")
@@ -424,7 +541,6 @@ def compute_global_shap_ranking(
     y = clean_df[target_col].to_numpy(dtype=float)
 
     feature_cols = [c for c in clean_df.columns if c not in TARGET_COLUMNS]
-    # Eliminar columnas totalmente constantes o con >90% faltantes
     usable_cols: List[str] = []
     missing_pct: Dict[str, float] = {}
     for c in feature_cols:
@@ -444,7 +560,7 @@ def compute_global_shap_ranking(
     X_train = X_train_df.fillna(medians).to_numpy(dtype=float)
     X_test = X_test_df.fillna(medians).to_numpy(dtype=float)
 
-    # Balanceo de clase positivo estilo XGBoost (scale_pos_weight moderado para mayor sensibilidad)
+    # 1) GBDT de segundo orden + TreeSHAP exacto
     pos_rate = float(np.clip(y_train.mean(), 1e-4, 1.0 - 1e-4))
     scale_pos = float(np.sqrt((1.0 - pos_rate) / pos_rate))
     sample_w = np.where(y_train == 1.0, scale_pos, 1.0)
@@ -479,15 +595,40 @@ def compute_global_shap_ranking(
 
     mean_abs = np.mean(np.abs(shap_test), axis=0)
     total_abs = float(mean_abs.sum()) or 1.0
+
+    # 2) Random Forest Clasificador (Reducción Media de Impureza de Gini)
+    rng_rf = np.random.default_rng(seed)
+    n_tr = X_train.shape[0]
+    gini_accum = np.zeros(len(usable_cols), dtype=float)
+    rf_prob_test = np.zeros(X_test.shape[0], dtype=float)
+    for _ in range(rf_estimators):
+        boot_idx = rng_rf.integers(0, n_tr, size=n_tr)
+        rf_tree, dec = _build_gini_classification_tree(
+            X_train[boot_idx],
+            y_train[boot_idx],
+            sample_w[boot_idx],
+            rng=rng_rf,
+            max_depth=6,
+            min_samples_leaf=5,
+        )
+        gini_accum += dec
+        rf_prob_test += _predict_tree(rf_tree, X_test)
+    rf_prob_test /= float(rf_estimators)
+    rf_auc_test = _roc_auc_score(y_test, rf_prob_test)
+    gini_sum = float(gini_accum.sum()) or 1.0
+    rf_gini_norm = gini_accum / gini_sum
+
     ranking = pd.DataFrame(
         {
             "feature": usable_cols,
             "mean_abs_shap": mean_abs,
             "share_pct": (mean_abs / total_abs) * 100.0,
+            "rf_gini_importance": rf_gini_norm,
             "missing_pct": [missing_pct[c] for c in usable_cols],
         }
     ).sort_values("mean_abs_shap", ascending=False, ignore_index=True)
     ranking.insert(0, "rank", np.arange(1, len(ranking) + 1))
+    ranking["rf_rank"] = ranking["rf_gini_importance"].rank(ascending=False, method="min").astype(int)
 
     return GlobalSHAPReport(
         ranking=ranking,
@@ -496,13 +637,14 @@ def compute_global_shap_ranking(
         n_test=int(X_test.shape[0]),
         n_features=len(usable_cols),
         roc_auc_test=float(auc_test),
+        rf_roc_auc_test=float(rf_auc_test),
         base_value_log_odds=float(expected_val),
         max_efficiency_error=efficiency_err,
     )
 
 
 # ---------------------------------------------------------------------------
-# Modelo SHAP bivariado (GBRT 1D) y comparación con SLR / GOR2 / GOR1
+# Modelos no lineales bivariados: SHAP (GBRT 1D) y Random Forest Regressor (RF 1D)
 # ---------------------------------------------------------------------------
 
 
@@ -537,6 +679,35 @@ class SHAPRegressorResult:
         return shap_mat[:, 0]
 
 
+@dataclass(frozen=True)
+class RFRegressorResult:
+    """Ajuste no lineal de Random Forest Regressor (bagging de árboles CART) con TreeSHAP exacto."""
+
+    method: str
+    trees: Tuple[_TreeArrays, ...]
+    expected_value: float
+    effective_slope: float
+    effective_intercept: float
+    n_estimators: int
+    max_depth: int
+
+    def predict(self, x: ArrayLike) -> NDArray[np.float64]:
+        x_arr = np.asarray(x, dtype=float).ravel()
+        X_mat = x_arr[:, None]
+        acc = np.zeros(x_arr.size, dtype=float)
+        for tree in self.trees:
+            acc += _predict_tree(tree, X_mat)
+        return acc / float(len(self.trees))
+
+    def shap_values(self, x: ArrayLike) -> NDArray[np.float64]:
+        """Valores TreeSHAP exactos del bosque (promedio aditivo sobre los B árboles)."""
+        x_arr = np.asarray(x, dtype=float).ravel()
+        shap_mat, _ = exact_tree_shap(
+            self.trees, x_arr[:, None], learning_rate=1.0 / float(len(self.trees)), base_score=0.0
+        )
+        return shap_mat[:, 0]
+
+
 def fit_shap_regressor(
     x: ArrayLike,
     y: ArrayLike,
@@ -556,7 +727,7 @@ def fit_shap_regressor(
     eff_leaf = max(3, min(min_samples_leaf, x_arr.size // 6))
     trees: List[_TreeArrays] = []
     for _ in range(n_estimators):
-        grad = f_curr - y_arr  # derivada de 0.5 * (f - y)^2
+        grad = f_curr - y_arr
         tree = _build_second_order_tree(
             X_mat,
             grad,
@@ -570,7 +741,6 @@ def fit_shap_regressor(
 
     _, expected_val = exact_tree_shap(trees, X_mat[:1], learning_rate=learning_rate, base_score=base_score)
 
-    # Pendiente efectiva equivalente (proyección lineal de f_hat(X) sobre X)
     cov_xf = float(np.cov(x_arr, f_curr, ddof=1)[0, 1])
     var_x = float(np.var(x_arr, ddof=1))
     eff_slope = cov_xf / var_x if var_x > 1e-12 else 0.0
@@ -589,20 +759,71 @@ def fit_shap_regressor(
     )
 
 
+def fit_rf_regressor(
+    x: ArrayLike,
+    y: ArrayLike,
+    n_estimators: int = 60,
+    max_depth: int = 4,
+    min_samples_leaf: int = 12,
+    seed: int = 42,
+) -> RFRegressorResult:
+    """Ajusta un Random Forest Regressor (bagging de árboles CART MSE) con TreeSHAP exacto."""
+    x_arr, y_arr = validate_inputs(x, y)
+    n = x_arr.size
+    X_mat = x_arr[:, None]
+    rng = np.random.default_rng(seed)
+    eff_leaf = max(3, min(min_samples_leaf, n // 6))
+    ones = np.ones(n, dtype=float)
+
+    trees: List[_TreeArrays] = []
+    pred_acc = np.zeros(n, dtype=float)
+    for _ in range(n_estimators):
+        boot_idx = rng.integers(0, n, size=n)
+        # Con grad = -y, hess = 1, l2_reg = 0 -> hoja = mean(y) y ganancia = reducción exacta de SSE
+        tree = _build_second_order_tree(
+            X_mat[boot_idx],
+            -y_arr[boot_idx],
+            ones,
+            max_depth=max_depth,
+            min_samples_leaf=eff_leaf,
+            l2_reg=0.0,
+        )
+        trees.append(tree)
+        pred_acc += _predict_tree(tree, X_mat)
+
+    f_rf = pred_acc / float(n_estimators)
+    _, expected_val = exact_tree_shap(trees, X_mat[:1], learning_rate=1.0 / float(n_estimators), base_score=0.0)
+
+    cov_xf = float(np.cov(x_arr, f_rf, ddof=1)[0, 1])
+    var_x = float(np.var(x_arr, ddof=1))
+    eff_slope = cov_xf / var_x if var_x > 1e-12 else 0.0
+    eff_intercept = float(f_rf.mean() - eff_slope * x_arr.mean())
+
+    return RFRegressorResult(
+        method="RF",
+        trees=tuple(trees),
+        expected_value=float(expected_val),
+        effective_slope=float(eff_slope),
+        effective_intercept=float(eff_intercept),
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+    )
+
+
 def linear_shap_values(x: ArrayLike, result: RegressionResult) -> NDArray[np.float64]:
     """Atribución LinearSHAP exacta: ``phi_X(x_i) = slope * (x_i - X_bar)``."""
     x_arr = np.asarray(x, dtype=float).ravel()
     return result.slope * (x_arr - float(x_arr.mean()))
 
 
-def cross_validate_four_models(
+def cross_validate_all_models(
     x: ArrayLike,
     y: ArrayLike,
     eta: float = 1.0,
     n_folds: int = 5,
     seed: int = 42,
 ) -> Dict[str, Dict[str, float]]:
-    """Validación cruzada k-fold estricta para SLR, GOR2, GOR1 y SHAP (GBRT)."""
+    """Validación cruzada k-fold estricta para SLR, GOR2, GOR1, SHAP (GBRT) y RF (Random Forest)."""
     x_arr, y_arr = validate_inputs(x, y)
     n = x_arr.size
     k = max(2, min(n_folds, n // 3))
@@ -625,6 +846,9 @@ def cross_validate_four_models(
         shap_fit = fit_shap_regressor(x_tr, y_tr)
         oof_preds["SHAP"][val_idx] = shap_fit.predict(x_val)
 
+        rf_fit = fit_rf_regressor(x_tr, y_tr, seed=seed + fold_idx)
+        oof_preds["RF"][val_idx] = rf_fit.predict(x_val)
+
     ss_tot = float(np.sum((y_arr - y_arr.mean()) ** 2))
     out: Dict[str, Dict[str, float]] = {}
     for m in ALL_COMPARED_METHODS:
@@ -637,6 +861,10 @@ def cross_validate_four_models(
     return out
 
 
+# Alias para compatibilidad con código previo
+cross_validate_four_models = cross_validate_all_models
+
+
 def compare_with_shap(
     x: ArrayLike,
     y: ArrayLike,
@@ -645,12 +873,14 @@ def compare_with_shap(
     seed: int = 42,
     linear_results: Optional[Dict[str, RegressionResult]] = None,
     shap_result: Optional[SHAPRegressorResult] = None,
-) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], SHAPRegressorResult]:
-    """Compara SLR, GOR2, GOR1 y SHAP (GBRT) con métricas in-sample, CV k-fold y atribución SHAP."""
+    rf_result: Optional[RFRegressorResult] = None,
+) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], SHAPRegressorResult, RFRegressorResult]:
+    """Compara SLR, GOR2, GOR1, SHAP (GBRT) y RF (Random Forest) con métricas in-sample, CV y SHAP."""
     x_arr, y_arr = validate_inputs(x, y)
     lin_fits = linear_results if linear_results is not None else fit_all(x_arr, y_arr, eta=eta)
     shap_fit = shap_result if shap_result is not None else fit_shap_regressor(x_arr, y_arr)
-    cv_metrics = cross_validate_four_models(x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed)
+    rf_fit = rf_result if rf_result is not None else fit_rf_regressor(x_arr, y_arr, seed=seed)
+    cv_metrics = cross_validate_all_models(x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed)
 
     ss_tot = float(np.sum((y_arr - y_arr.mean()) ** 2))
     rows: List[Dict[str, Any]] = []
@@ -659,37 +889,38 @@ def compare_with_shap(
         res = lin_fits[name]
         m = regression_metrics(x_arr, y_arr, res)
         phi = linear_shap_values(x_arr, res)
-        row: Dict[str, Any] = {
-            "method": name,
-            "eta": float(eta),
-            **m,
-            **cv_metrics[name],
-            "mean_abs_SHAP": float(np.mean(np.abs(phi))),
-        }
-        rows.append(row)
+        rows.append(
+            {
+                "method": name,
+                "eta": float(eta),
+                **m,
+                **cv_metrics[name],
+                "mean_abs_SHAP": float(np.mean(np.abs(phi))),
+            }
+        )
 
-    # Métricas del modelo no lineal SHAP (GBRT)
-    y_hat_shap = shap_fit.predict(x_arr)
-    resid_shap = y_arr - y_hat_shap
-    r_xy_shap = float(np.corrcoef(y_arr, y_hat_shap)[0, 1]) if np.std(y_hat_shap) > 0 else float("nan")
-    phi_shap = shap_fit.shap_values(x_arr)
-    rows.append(
-        {
-            "method": "SHAP",
-            "eta": float(eta),
-            "slope": shap_fit.effective_slope,
-            "intercept": shap_fit.effective_intercept,
-            "RMSE": float(np.sqrt(np.mean(resid_shap**2))),
-            "MAE": float(np.mean(np.abs(resid_shap))),
-            "R_xy": r_xy_shap,
-            "R2": float(1.0 - np.sum(resid_shap**2) / ss_tot) if ss_tot > 0 else float("nan"),
-            **cv_metrics["SHAP"],
-            "mean_abs_SHAP": float(np.mean(np.abs(phi_shap))),
-        }
-    )
+    for ml_name, ml_fit in (("SHAP", shap_fit), ("RF", rf_fit)):
+        y_hat = ml_fit.predict(x_arr)
+        resid = y_arr - y_hat
+        r_xy = float(np.corrcoef(y_arr, y_hat)[0, 1]) if np.std(y_hat) > 0 else float("nan")
+        phi_ml = ml_fit.shap_values(x_arr)
+        rows.append(
+            {
+                "method": ml_name,
+                "eta": float(eta),
+                "slope": ml_fit.effective_slope,
+                "intercept": ml_fit.effective_intercept,
+                "RMSE": float(np.sqrt(np.mean(resid**2))),
+                "MAE": float(np.mean(np.abs(resid))),
+                "R_xy": r_xy,
+                "R2": float(1.0 - np.sum(resid**2) / ss_tot) if ss_tot > 0 else float("nan"),
+                **cv_metrics[ml_name],
+                "mean_abs_SHAP": float(np.mean(np.abs(phi_ml))),
+            }
+        )
 
     df = pd.DataFrame(rows).set_index("method")
-    return df, lin_fits, shap_fit
+    return df, lin_fits, shap_fit, rf_fit
 
 
 def eta_sensitivity_with_shap(
@@ -699,13 +930,20 @@ def eta_sensitivity_with_shap(
     cv_folds: int = 5,
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Evalúa sensibilidad a ``eta`` comparando SLR, GOR2, GOR1 y SHAP (GBRT)."""
+    """Evalúa sensibilidad a ``eta`` comparando SLR, GOR2, GOR1, SHAP (GBRT) y RF."""
     x_arr, y_arr = validate_inputs(x, y)
     shap_fit = fit_shap_regressor(x_arr, y_arr)
+    rf_fit = fit_rf_regressor(x_arr, y_arr, seed=seed)
     frames = []
     for e in etas:
-        df_e, _, _ = compare_with_shap(
-            x_arr, y_arr, eta=float(e), cv_folds=cv_folds, seed=seed, shap_result=shap_fit
+        df_e, _, _, _ = compare_with_shap(
+            x_arr,
+            y_arr,
+            eta=float(e),
+            cv_folds=cv_folds,
+            seed=seed,
+            shap_result=shap_fit,
+            rf_result=rf_fit,
         )
         frames.append(df_e.reset_index())
     return pd.concat(frames, ignore_index=True).set_index(["eta", "method"])
@@ -715,18 +953,17 @@ def bootstrap_comparison_with_shap(
     x: ArrayLike,
     y: ArrayLike,
     eta: float = 1.0,
-    n_boot: int = 300,
+    n_boot: int = 200,
     ci: float = 0.95,
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Intervalos de confianza bootstrap (95 %) para pendiente/pendiente efectiva, RMSE y mean|SHAP|."""
+    """Intervalos de confianza bootstrap (95 %) para pendiente, RMSE y mean|SHAP| de los 5 modelos."""
     x_arr, y_arr = validate_inputs(x, y)
     rng = np.random.default_rng(seed)
     n = x_arr.size
     draws: Dict[str, List[Tuple[float, float, float]]] = {m: [] for m in ALL_COMPARED_METHODS}
 
-    # Para velocidad en bootstrap, GBRT usa 35 árboles manteniendo regularización
-    for _ in range(n_boot):
+    for b in range(n_boot):
         idx = rng.integers(0, n, n)
         xb, yb = x_arr[idx], y_arr[idx]
         try:
@@ -741,9 +978,15 @@ def bootstrap_comparison_with_shap(
 
         sf = fit_shap_regressor(xb, yb, n_estimators=35, learning_rate=0.08, max_depth=3)
         pred_s = sf.predict(xb)
-        rmse_s = float(np.sqrt(np.mean((yb - pred_s) ** 2)))
-        m_shap_s = float(np.mean(np.abs(pred_s - float(pred_s.mean()))))
-        draws["SHAP"].append((sf.effective_slope, rmse_s, m_shap_s))
+        draws["SHAP"].append(
+            (sf.effective_slope, float(np.sqrt(np.mean((yb - pred_s) ** 2))), float(np.mean(np.abs(pred_s - float(pred_s.mean())))))
+        )
+
+        rf = fit_rf_regressor(xb, yb, n_estimators=30, max_depth=4, seed=seed + b)
+        pred_r = rf.predict(xb)
+        draws["RF"].append(
+            (rf.effective_slope, float(np.sqrt(np.mean((yb - pred_r) ** 2))), float(np.mean(np.abs(pred_r - float(pred_r.mean())))))
+        )
 
     alpha = (1.0 - ci) / 2.0
     rows = []

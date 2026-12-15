@@ -248,20 +248,21 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         ),
         "reg_source_label": "Origen de los datos",
         "reg_src_synth": "Datos sintéticos",
-        "reg_src_uci": "UCI Cervical Cancer (SHAP)",
+        "reg_src_uci": "UCI Cervical Cancer (SHAP + RF)",
         "reg_src_csv": "Subir CSV",
-        "reg_shap_chk": "Incluir modelo SHAP (GBRT + TreeSHAP exacto)",
-        "reg_uci_pair_preset": "Par de preguntas sugerido (Top-5 atribución global SHAP)",
+        "reg_shap_chk": "Incluir modelos SHAP (GBRT) y Random Forest",
+        "reg_uci_pair_preset": "Par de preguntas sugerido (Top-5 atribución global SHAP / Gini)",
         "reg_uci_custom_pair": "Seleccionar manualmente cualquier par del CSV UCI",
-        "reg_uci_global_exp": "📊 Atribución global TreeSHAP en UCI (referencia Figura 8 — Biopsy)",
+        "reg_uci_global_exp": "📊 Atribución global: TreeSHAP (GBDT) vs Random Forest Gini (Figura 8 — Biopsy)",
         "reg_uci_global_caption": (
-            "Modelo GBDT en log-odds (split estratificado 75/25 antes de imputar con mediana de entrenamiento). "
-            "ROC-AUC prueba: **{auc:.4f}** · Error axioma eficiencia TreeSHAP: **{err:.2e}**"
+            "Split estratificado 75/25 antes de imputar con mediana de entrenamiento. "
+            "ROC-AUC GBDT: **{auc:.4f}** · ROC-AUC Random Forest: **{rf_auc:.4f}** · Error eficiencia TreeSHAP: **{err:.2e}**"
         ),
         "reg_shap_slope_metric": "Pendiente ef. SHAP",
+        "reg_rf_slope_metric": "Pendiente ef. RF",
         "reg_shap_delta": "mean|φ| = {val:.4f}",
         "reg_best_cv": " Menor RMSE en CV 5-fold: **{best}**.",
-        "reg_latex_caption_shap": "Comparación de SLR, GOR2, GOR1 y SHAP ($\\eta={eta:g}$).",
+        "reg_latex_caption_shap": "Comparación de SLR, GOR2, GOR1, SHAP y Random Forest ($\\eta={eta:g}$).",
         "reg_uci_missing_err": "No se encontró el archivo UCI en `{path}`.",
         "reg_xlabel_default": "Área nuclear manual X (µm²)",
         "reg_ylabel_default": "Área nuclear segmentada Y (µm²)",
@@ -538,20 +539,21 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         ),
         "reg_source_label": "Data source",
         "reg_src_synth": "Synthetic data",
-        "reg_src_uci": "UCI Cervical Cancer (SHAP)",
+        "reg_src_uci": "UCI Cervical Cancer (SHAP + RF)",
         "reg_src_csv": "Upload CSV",
-        "reg_shap_chk": "Include SHAP model (GBRT + exact TreeSHAP)",
-        "reg_uci_pair_preset": "Suggested question pair (Top-5 global SHAP attribution)",
+        "reg_shap_chk": "Include SHAP (GBRT) & Random Forest models",
+        "reg_uci_pair_preset": "Suggested question pair (Top-5 global SHAP / Gini attribution)",
         "reg_uci_custom_pair": "Manually pick any pair from the UCI CSV",
-        "reg_uci_global_exp": "📊 Global TreeSHAP Attribution on UCI (Figure 8 reference — Biopsy)",
+        "reg_uci_global_exp": "📊 Global Attribution: TreeSHAP (GBDT) vs Random Forest Gini (Figure 8 — Biopsy)",
         "reg_uci_global_caption": (
-            "Log-odds GBDT model (stratified 75/25 split before train-only median imputation). "
-            "Test ROC-AUC: **{auc:.4f}** · TreeSHAP efficiency error: **{err:.2e}**"
+            "Stratified 75/25 split before train-only median imputation. "
+            "GBDT ROC-AUC: **{auc:.4f}** · Random Forest ROC-AUC: **{rf_auc:.4f}** · TreeSHAP efficiency error: **{err:.2e}**"
         ),
         "reg_shap_slope_metric": "SHAP Eff. Slope",
+        "reg_rf_slope_metric": "RF Eff. Slope",
         "reg_shap_delta": "mean|φ| = {val:.4f}",
         "reg_best_cv": " Lowest 5-fold CV RMSE: **{best}**.",
-        "reg_latex_caption_shap": "Comparison of SLR, GOR2, GOR1, and SHAP ($\\eta={eta:g}$).",
+        "reg_latex_caption_shap": "Comparison of SLR, GOR2, GOR1, SHAP, and Random Forest ($\\eta={eta:g}$).",
         "reg_uci_missing_err": "UCI dataset file not found at `{path}`.",
         "reg_xlabel_default": "Manual nuclear area X (µm²)",
         "reg_ylabel_default": "Auto-segmented nuclear area Y (µm²)",

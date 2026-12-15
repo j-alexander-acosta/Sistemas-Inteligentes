@@ -572,23 +572,30 @@ def render_regression_lab() -> None:
 
         with st.expander(_t("reg_uci_global_exp"), expanded=False):
             st.caption(
-                _t("reg_uci_global_caption", auc=global_report.roc_auc_test, err=global_report.max_efficiency_error)
+                _t(
+                    "reg_uci_global_caption",
+                    auc=global_report.roc_auc_test,
+                    rf_auc=global_report.rf_roc_auc_test,
+                    err=global_report.max_efficiency_error,
+                )
             )
-            gc1, gc2 = st.columns([1.25, 1.0])
-            with gc1:
-                fig_g = plot_global_shap_attribution(
-                    global_report.ranking, selected_pair=(x_col, y_col), lang=lang
-                )
-                st.pyplot(fig_g)
-                plt.close(fig_g)
-            with gc2:
-                st.dataframe(
-                    global_report.ranking.head(10).style.format(
-                        {"mean_abs_shap": "{:.4f}", "share_pct": "{:.2f}%", "missing_pct": "{:.1f}%"}
-                    ),
-                    hide_index=True,
-                    width="stretch",
-                )
+            fig_g = plot_global_shap_attribution(
+                global_report.ranking, selected_pair=(x_col, y_col), lang=lang
+            )
+            st.pyplot(fig_g)
+            plt.close(fig_g)
+            st.dataframe(
+                global_report.ranking.head(10).style.format(
+                    {
+                        "mean_abs_shap": "{:.4f}",
+                        "share_pct": "{:.2f}%",
+                        "rf_gini_importance": "{:.4f}",
+                        "missing_pct": "{:.1f}%",
+                    }
+                ),
+                hide_index=True,
+                width="stretch",
+            )
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -651,9 +658,10 @@ def render_regression_lab() -> None:
         )
 
     shap_fit = None
+    rf_fit = None
     try:
         if include_shap:
-            table, fits, shap_fit = compare_with_shap(x, y, eta=eta, cv_folds=5, seed=42)
+            table, fits, shap_fit, rf_fit = compare_with_shap(x, y, eta=eta, cv_folds=5, seed=42)
         else:
             fits = fit_all(x, y, eta)
             table = compare_methods(x, y, eta=eta, results=fits, **truth)
@@ -661,8 +669,8 @@ def render_regression_lab() -> None:
         st.error(_t("reg_fit_err", err=exc))
         return
 
-    if include_shap and shap_fit is not None:
-        m1, m2, m3, m4 = st.columns(4)
+    if include_shap and shap_fit is not None and rf_fit is not None:
+        m1, m2, m3, m4, m5 = st.columns(5)
         for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
             col.metric(
                 _t("reg_slope_metric", name=name),
@@ -676,15 +684,21 @@ def render_regression_lab() -> None:
             _t("reg_shap_delta", val=table.loc["SHAP", "mean_abs_SHAP"]),
             delta_color="off",
         )
+        m5.metric(
+            _t("reg_rf_slope_metric"),
+            f"{rf_fit.effective_slope:.4f}",
+            _t("reg_shap_delta", val=table.loc["RF", "mean_abs_SHAP"]),
+            delta_color="off",
+        )
     else:
         m1, m2, m3 = st.columns(3)
         for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
             delta = _t("reg_bias_delta", val=table.loc[name, "slope_bias"]) if truth else None
             col.metric(_t("reg_slope_metric", name=name), f"{fits[name].slope:.4f}", delta, delta_color="off")
 
-    if include_shap and shap_fit is not None:
+    if include_shap and shap_fit is not None and rf_fit is not None:
         fig = plot_regression_with_shap(
-            x, y, fits, shap_fit, x_label=x_label, y_label=y_label, lang=lang
+            x, y, fits, shap_fit, rf_result=rf_fit, x_label=x_label, y_label=y_label, lang=lang
         )
         st.pyplot(fig)
         png_main = _fig_to_png_bytes(fig)
