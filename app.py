@@ -33,12 +33,15 @@ import streamlit as st
 from cervical_stats import (
     DEFAULT_UCI_CSV,
     RECOMMENDED_SHAP_PAIRS,
+    bootstrap_comparison_with_rf,
     bootstrap_comparison_with_shap,
     bootstrap_parameters,
     compare_methods,
+    compare_with_rf,
     compare_with_shap,
     compute_global_shap_ranking,
     eta_sensitivity,
+    eta_sensitivity_with_rf,
     eta_sensitivity_with_shap,
     fit_all,
     generate_synthetic_cervical_data,
@@ -49,8 +52,10 @@ from cervical_stats import (
 from cervical_stats.plotting import (
     plot_eta_sensitivity,
     plot_eta_sensitivity_with_shap,
+    plot_global_rf_importance,
     plot_global_shap_attribution,
     plot_regression_comparison,
+    plot_regression_with_rf,
     plot_regression_with_shap,
 )
 from cervical_stats.synthetic_data import X_COL, X_TRUE_COL, Y_COL
@@ -505,12 +510,13 @@ def render_regression_lab() -> None:
 
     source_labels = {
         "synthetic": _t("reg_src_synth"),
-        "uci": _t("reg_src_uci"),
+        "uci_shap": _t("reg_src_uci_shap"),
+        "uci_rf": _t("reg_src_uci_rf"),
         "csv": _t("reg_src_csv"),
     }
     source = st.radio(
         _t("reg_source_label"),
-        ["synthetic", "uci", "csv"],
+        ["synthetic", "uci_shap", "uci_rf", "csv"],
         format_func=source_labels.__getitem__,
         horizontal=True,
         key="reg_source",
@@ -545,57 +551,83 @@ def render_regression_lab() -> None:
                 mime="text/csv",
                 key="reg_dl_synth",
             )
-    elif source == "uci":
+    elif source in {"uci_shap", "uci_rf"}:
+        is_rf_mode = source == "uci_rf"
         if not DEFAULT_UCI_CSV.exists():
             st.error(_t("reg_uci_missing_err", path=DEFAULT_UCI_CSV))
             return
         df_uci, global_report = _cached_uci_dataset_and_shap()
         preset_labels = [f"{a}  vs  {b}  —  {desc}" for a, b, desc in RECOMMENDED_SHAP_PAIRS]
-        custom_pair = st.checkbox(_t("reg_uci_custom_pair"), value=False, key="reg_uci_custom")
+        custom_pair = st.checkbox(_t("reg_uci_custom_pair"), value=False, key=f"reg_uci_custom_{source}")
         if not custom_pair:
             p_idx = st.selectbox(
-                _t("reg_uci_pair_preset"),
+                _t("reg_uci_rf_pair_preset" if is_rf_mode else "reg_uci_pair_preset"),
                 range(len(RECOMMENDED_SHAP_PAIRS)),
                 format_func=lambda i: preset_labels[i],
-                key="reg_uci_preset_idx",
+                key=f"reg_uci_preset_idx_{source}",
             )
             x_col, y_col, _ = RECOMMENDED_SHAP_PAIRS[p_idx]
         else:
             numeric_cols = [c for c in df_uci.columns if df_uci[c].notna().sum() >= 10 and df_uci[c].nunique(dropna=True) > 2]
             cx, cy = st.columns(2)
-            x_col = cx.selectbox(_t("reg_xcol"), numeric_cols, index=numeric_cols.index("Age") if "Age" in numeric_cols else 0, key="reg_uci_xcol")
+            x_col = cx.selectbox(
+                _t("reg_xcol"),
+                numeric_cols,
+                index=numeric_cols.index("Age") if "Age" in numeric_cols else 0,
+                key=f"reg_uci_xcol_{source}",
+            )
             y_default = numeric_cols.index("Num of pregnancies") if "Num of pregnancies" in numeric_cols else 1
-            y_col = cy.selectbox(_t("reg_ycol"), numeric_cols, index=y_default, key="reg_uci_ycol")
+            y_col = cy.selectbox(_t("reg_ycol"), numeric_cols, index=y_default, key=f"reg_uci_ycol_{source}")
             if x_col == y_col:
                 st.warning(_t("reg_diff_cols"))
                 return
 
-        with st.expander(_t("reg_uci_global_exp"), expanded=False):
-            st.caption(
-                _t(
-                    "reg_uci_global_caption",
-                    auc=global_report.roc_auc_test,
-                    rf_auc=global_report.rf_roc_auc_test,
-                    err=global_report.max_efficiency_error,
+        if is_rf_mode:
+            with st.expander(_t("reg_uci_rf_global_exp"), expanded=False):
+                st.caption(_t("reg_uci_rf_global_caption", rf_auc=global_report.rf_roc_auc_test))
+                gc1, gc2 = st.columns([1.25, 1.0])
+                with gc1:
+                    fig_g = plot_global_rf_importance(
+                        global_report.ranking, selected_pair=(x_col, y_col), lang=lang
+                    )
+                    st.pyplot(fig_g)
+                    plt.close(fig_g)
+                with gc2:
+                    rf_tbl = (
+                        global_report.ranking[["rf_rank", "feature", "rf_gini_importance", "missing_pct"]]
+                        .sort_values("rf_gini_importance", ascending=False)
+                        .head(10)
+                    )
+                    st.dataframe(
+                        rf_tbl.style.format({"rf_gini_importance": "{:.4f}", "missing_pct": "{:.1f}%"}),
+                        hide_index=True,
+                        width="stretch",
+                    )
+        else:
+            with st.expander(_t("reg_uci_global_exp"), expanded=False):
+                st.caption(
+                    _t(
+                        "reg_uci_global_caption",
+                        auc=global_report.roc_auc_test,
+                        err=global_report.max_efficiency_error,
+                    )
                 )
-            )
-            fig_g = plot_global_shap_attribution(
-                global_report.ranking, selected_pair=(x_col, y_col), lang=lang
-            )
-            st.pyplot(fig_g)
-            plt.close(fig_g)
-            st.dataframe(
-                global_report.ranking.head(10).style.format(
-                    {
-                        "mean_abs_shap": "{:.4f}",
-                        "share_pct": "{:.2f}%",
-                        "rf_gini_importance": "{:.4f}",
-                        "missing_pct": "{:.1f}%",
-                    }
-                ),
-                hide_index=True,
-                width="stretch",
-            )
+                gc1, gc2 = st.columns([1.25, 1.0])
+                with gc1:
+                    fig_g = plot_global_shap_attribution(
+                        global_report.ranking, selected_pair=(x_col, y_col), lang=lang
+                    )
+                    st.pyplot(fig_g)
+                    plt.close(fig_g)
+                with gc2:
+                    shap_tbl = global_report.ranking[["rank", "feature", "mean_abs_shap", "share_pct", "missing_pct"]].head(10)
+                    st.dataframe(
+                        shap_tbl.style.format(
+                            {"mean_abs_shap": "{:.4f}", "share_pct": "{:.2f}%", "missing_pct": "{:.1f}%"}
+                        ),
+                        hide_index=True,
+                        width="stretch",
+                    )
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -651,17 +683,19 @@ def render_regression_lab() -> None:
         )
     with ce3:
         st.write("")
-        include_shap = st.checkbox(
-            _t("reg_shap_chk"),
-            value=(source == "uci"),
-            key=f"reg_include_shap_{source}",
-        )
+        if source == "uci_rf":
+            include_ml = st.checkbox(_t("reg_rf_chk"), value=True, key="reg_include_rf_uci")
+            active_ml = "RF" if include_ml else None
+        else:
+            include_ml = st.checkbox(_t("reg_shap_chk"), value=(source == "uci_shap"), key=f"reg_include_shap_{source}")
+            active_ml = "SHAP" if include_ml else None
 
-    shap_fit = None
-    rf_fit = None
+    ml_fit = None
     try:
-        if include_shap:
-            table, fits, shap_fit, rf_fit = compare_with_shap(x, y, eta=eta, cv_folds=5, seed=42)
+        if active_ml == "SHAP":
+            table, fits, ml_fit = compare_with_shap(x, y, eta=eta, cv_folds=5, seed=42)
+        elif active_ml == "RF":
+            table, fits, ml_fit = compare_with_rf(x, y, eta=eta, cv_folds=5, seed=42)
         else:
             fits = fit_all(x, y, eta)
             table = compare_methods(x, y, eta=eta, results=fits, **truth)
@@ -669,8 +703,8 @@ def render_regression_lab() -> None:
         st.error(_t("reg_fit_err", err=exc))
         return
 
-    if include_shap and shap_fit is not None and rf_fit is not None:
-        m1, m2, m3, m4, m5 = st.columns(5)
+    if active_ml is not None and ml_fit is not None:
+        m1, m2, m3, m4 = st.columns(4)
         for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
             col.metric(
                 _t("reg_slope_metric", name=name),
@@ -679,15 +713,9 @@ def render_regression_lab() -> None:
                 delta_color="off",
             )
         m4.metric(
-            _t("reg_shap_slope_metric"),
-            f"{shap_fit.effective_slope:.4f}",
-            _t("reg_shap_delta", val=table.loc["SHAP", "mean_abs_SHAP"]),
-            delta_color="off",
-        )
-        m5.metric(
-            _t("reg_rf_slope_metric"),
-            f"{rf_fit.effective_slope:.4f}",
-            _t("reg_shap_delta", val=table.loc["RF", "mean_abs_SHAP"]),
+            _t("reg_rf_slope_metric" if active_ml == "RF" else "reg_shap_slope_metric"),
+            f"{ml_fit.effective_slope:.4f}",
+            _t("reg_shap_delta", val=table.loc[active_ml, "mean_abs_SHAP"]),
             delta_color="off",
         )
     else:
@@ -696,10 +724,11 @@ def render_regression_lab() -> None:
             delta = _t("reg_bias_delta", val=table.loc[name, "slope_bias"]) if truth else None
             col.metric(_t("reg_slope_metric", name=name), f"{fits[name].slope:.4f}", delta, delta_color="off")
 
-    if include_shap and shap_fit is not None and rf_fit is not None:
-        fig = plot_regression_with_shap(
-            x, y, fits, shap_fit, rf_result=rf_fit, x_label=x_label, y_label=y_label, lang=lang
-        )
+    if active_ml is not None and ml_fit is not None:
+        if active_ml == "RF":
+            fig = plot_regression_with_rf(x, y, fits, ml_fit, x_label=x_label, y_label=y_label, lang=lang)
+        else:
+            fig = plot_regression_with_shap(x, y, fits, ml_fit, x_label=x_label, y_label=y_label, lang=lang)
         st.pyplot(fig)
         png_main = _fig_to_png_bytes(fig)
         plt.close(fig)
@@ -729,28 +758,33 @@ def render_regression_lab() -> None:
                 msg += _t("reg_best_true", best=table["RMSE_true_line"].idxmin())
             st.caption(msg)
 
+    tag = "rf" if active_ml == "RF" else ("shap" if active_ml == "SHAP" else "")
+    caption_key = "reg_latex_caption_rf" if active_ml == "RF" else ("reg_latex_caption_shap" if active_ml == "SHAP" else "reg_latex_caption")
     latex = table.to_latex(
         float_format=lambda v: f"{v:.4f}",
-        caption=_t("reg_latex_caption_shap" if include_shap else "reg_latex_caption", eta=eta),
-        label="tab:gor_vs_shap" if include_shap else "tab:gor_comparison",
+        caption=_t(caption_key, eta=eta),
+        label=f"tab:gor_vs_{tag}" if tag else "tab:gor_comparison",
     )
     d1, d2, d3 = st.columns(3)
     d1.download_button(_t("reg_dl_csv"), table.to_csv(float_format="%.4f").encode("utf-8"),
-                       file_name="comparison_table_shap.csv" if include_shap else "comparison_table.csv",
+                       file_name=f"comparison_table_{tag}.csv" if tag else "comparison_table.csv",
                        mime="text/csv", key="reg_dl_csv")
     d2.download_button(_t("reg_dl_tex"), latex.encode("utf-8"),
-                       file_name="comparison_table_shap.tex" if include_shap else "comparison_table.tex",
+                       file_name=f"comparison_table_{tag}.tex" if tag else "comparison_table.tex",
                        mime="text/x-tex", key="reg_dl_tex")
     d3.download_button(_t("reg_dl_png"), png_main,
-                       file_name=f"comparison_shap_eta_{eta:g}.png" if include_shap else f"comparison_eta_{eta:g}.png",
+                       file_name=f"comparison_{tag}_eta_{eta:g}.png" if tag else f"comparison_eta_{eta:g}.png",
                        mime="image/png", key="reg_dl_png")
 
     st.markdown(_t("reg_sens_header"))
     if not sens_etas:
         st.caption(_t("reg_sens_select"))
     else:
-        if include_shap:
-            sens = eta_sensitivity_with_shap(x, y, etas=sorted(sens_etas), cv_folds=5, seed=42)
+        if active_ml is not None:
+            if active_ml == "RF":
+                sens = eta_sensitivity_with_rf(x, y, etas=sorted(sens_etas), cv_folds=5, seed=42)
+            else:
+                sens = eta_sensitivity_with_shap(x, y, etas=sorted(sens_etas), cv_folds=5, seed=42)
             fig_s = plot_eta_sensitivity_with_shap(sens, lang=lang)
             st.pyplot(fig_s)
             png_sens = _fig_to_png_bytes(fig_s)
@@ -759,8 +793,8 @@ def render_regression_lab() -> None:
             st.dataframe(sens[cols].style.format("{:.4f}"), width="stretch")
             dc1, dc2 = st.columns(2)
             dc1.download_button(_t("reg_dl_sens"), sens.to_csv(float_format="%.4f").encode("utf-8"),
-                                file_name="eta_sensitivity_shap.csv", mime="text/csv", key="reg_dl_sens")
-            dc2.download_button(_t("reg_dl_sens_png"), png_sens, file_name="eta_sensitivity_shap.png",
+                                file_name=f"eta_sensitivity_{tag}.csv", mime="text/csv", key="reg_dl_sens")
+            dc2.download_button(_t("reg_dl_sens_png"), png_sens, file_name=f"eta_sensitivity_{tag}.png",
                                 mime="image/png", key="reg_dl_sens_png")
         else:
             sens = eta_sensitivity(x, y, etas=sorted(sens_etas), **truth)
@@ -780,7 +814,11 @@ def render_regression_lab() -> None:
 
     st.markdown(_t("reg_boot_header"))
     if st.checkbox(_t("reg_boot_chk"), value=False, key="reg_boot"):
-        if include_shap:
+        if active_ml == "RF":
+            n_boot = st.slider(_t("reg_boot_n"), 50, 500, 150, 50, key="reg_nboot")
+            with st.spinner(_t("reg_boot_spin")):
+                boot = bootstrap_comparison_with_rf(x, y, eta=eta, n_boot=n_boot, seed=42)
+        elif active_ml == "SHAP":
             n_boot = st.slider(_t("reg_boot_n"), 50, 500, 150, 50, key="reg_nboot")
             with st.spinner(_t("reg_boot_spin")):
                 boot = bootstrap_comparison_with_shap(x, y, eta=eta, n_boot=n_boot, seed=42)

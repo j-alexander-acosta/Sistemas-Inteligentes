@@ -75,6 +75,8 @@ RECOMMENDED_SHAP_PAIRS: List[Tuple[str, str, str]] = [
     ),
 ]
 
+SHAP_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "SHAP")
+RF_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "RF")
 ALL_COMPARED_METHODS: Tuple[str, ...] = ("SLR", "GOR2", "GOR1", "SHAP", "RF")
 
 
@@ -816,14 +818,17 @@ def linear_shap_values(x: ArrayLike, result: RegressionResult) -> NDArray[np.flo
     return result.slope * (x_arr - float(x_arr.mean()))
 
 
-def cross_validate_all_models(
+def _cross_validate_single_ml(
     x: ArrayLike,
     y: ArrayLike,
+    ml_method: str,
     eta: float = 1.0,
     n_folds: int = 5,
     seed: int = 42,
 ) -> Dict[str, Dict[str, float]]:
-    """Validación cruzada k-fold estricta para SLR, GOR2, GOR1, SHAP (GBRT) y RF (Random Forest)."""
+    """Validación cruzada k-fold estricta para SLR, GOR2, GOR1 y un modelo ML ('SHAP' o 'RF')."""
+    if ml_method not in {"SHAP", "RF"}:
+        raise ValueError(f"ml_method debe ser 'SHAP' o 'RF' (recibido: {ml_method}).")
     x_arr, y_arr = validate_inputs(x, y)
     n = x_arr.size
     k = max(2, min(n_folds, n // 3))
@@ -831,7 +836,8 @@ def cross_validate_all_models(
     perm = rng.permutation(n)
     folds = np.array_split(perm, k)
 
-    oof_preds: Dict[str, NDArray[np.float64]] = {m: np.empty(n, dtype=float) for m in ALL_COMPARED_METHODS}
+    methods = (*METHODS, ml_method)
+    oof_preds: Dict[str, NDArray[np.float64]] = {m: np.empty(n, dtype=float) for m in methods}
 
     for fold_idx in range(k):
         val_idx = folds[fold_idx]
@@ -843,15 +849,15 @@ def cross_validate_all_models(
         for m in METHODS:
             oof_preds[m][val_idx] = lin_fits[m].predict(x_val)
 
-        shap_fit = fit_shap_regressor(x_tr, y_tr)
-        oof_preds["SHAP"][val_idx] = shap_fit.predict(x_val)
-
-        rf_fit = fit_rf_regressor(x_tr, y_tr, seed=seed + fold_idx)
-        oof_preds["RF"][val_idx] = rf_fit.predict(x_val)
+        if ml_method == "SHAP":
+            ml_fit = fit_shap_regressor(x_tr, y_tr)
+        else:
+            ml_fit = fit_rf_regressor(x_tr, y_tr, seed=seed + fold_idx)
+        oof_preds[ml_method][val_idx] = ml_fit.predict(x_val)
 
     ss_tot = float(np.sum((y_arr - y_arr.mean()) ** 2))
     out: Dict[str, Dict[str, float]] = {}
-    for m in ALL_COMPARED_METHODS:
+    for m in methods:
         resid = y_arr - oof_preds[m]
         out[m] = {
             "CV_RMSE": float(np.sqrt(np.mean(resid**2))),
@@ -861,30 +867,39 @@ def cross_validate_all_models(
     return out
 
 
-# Alias para compatibilidad con código previo
-cross_validate_four_models = cross_validate_all_models
-
-
-def compare_with_shap(
+def cross_validate_four_models(
     x: ArrayLike,
     y: ArrayLike,
     eta: float = 1.0,
-    cv_folds: int = 5,
+    n_folds: int = 5,
     seed: int = 42,
-    linear_results: Optional[Dict[str, RegressionResult]] = None,
-    shap_result: Optional[SHAPRegressorResult] = None,
-    rf_result: Optional[RFRegressorResult] = None,
-) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], SHAPRegressorResult, RFRegressorResult]:
-    """Compara SLR, GOR2, GOR1, SHAP (GBRT) y RF (Random Forest) con métricas in-sample, CV y SHAP."""
-    x_arr, y_arr = validate_inputs(x, y)
-    lin_fits = linear_results if linear_results is not None else fit_all(x_arr, y_arr, eta=eta)
-    shap_fit = shap_result if shap_result is not None else fit_shap_regressor(x_arr, y_arr)
-    rf_fit = rf_result if rf_result is not None else fit_rf_regressor(x_arr, y_arr, seed=seed)
-    cv_metrics = cross_validate_all_models(x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed)
+) -> Dict[str, Dict[str, float]]:
+    """Validación cruzada k-fold para SLR, GOR2, GOR1 y SHAP (GBRT)."""
+    return _cross_validate_single_ml(x, y, ml_method="SHAP", eta=eta, n_folds=n_folds, seed=seed)
 
+
+def cross_validate_rf_models(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    n_folds: int = 5,
+    seed: int = 42,
+) -> Dict[str, Dict[str, float]]:
+    """Validación cruzada k-fold para SLR, GOR2, GOR1 y RF (Random Forest)."""
+    return _cross_validate_single_ml(x, y, ml_method="RF", eta=eta, n_folds=n_folds, seed=seed)
+
+
+def _build_four_model_table(
+    x_arr: NDArray[np.float64],
+    y_arr: NDArray[np.float64],
+    lin_fits: Dict[str, RegressionResult],
+    ml_name: str,
+    ml_fit: Union[SHAPRegressorResult, RFRegressorResult],
+    cv_metrics: Dict[str, Dict[str, float]],
+    eta: float,
+) -> pd.DataFrame:
     ss_tot = float(np.sum((y_arr - y_arr.mean()) ** 2))
     rows: List[Dict[str, Any]] = []
-
     for name in METHODS:
         res = lin_fits[name]
         m = regression_metrics(x_arr, y_arr, res)
@@ -899,28 +914,61 @@ def compare_with_shap(
             }
         )
 
-    for ml_name, ml_fit in (("SHAP", shap_fit), ("RF", rf_fit)):
-        y_hat = ml_fit.predict(x_arr)
-        resid = y_arr - y_hat
-        r_xy = float(np.corrcoef(y_arr, y_hat)[0, 1]) if np.std(y_hat) > 0 else float("nan")
-        phi_ml = ml_fit.shap_values(x_arr)
-        rows.append(
-            {
-                "method": ml_name,
-                "eta": float(eta),
-                "slope": ml_fit.effective_slope,
-                "intercept": ml_fit.effective_intercept,
-                "RMSE": float(np.sqrt(np.mean(resid**2))),
-                "MAE": float(np.mean(np.abs(resid))),
-                "R_xy": r_xy,
-                "R2": float(1.0 - np.sum(resid**2) / ss_tot) if ss_tot > 0 else float("nan"),
-                **cv_metrics[ml_name],
-                "mean_abs_SHAP": float(np.mean(np.abs(phi_ml))),
-            }
-        )
+    y_hat = ml_fit.predict(x_arr)
+    resid = y_arr - y_hat
+    r_xy = float(np.corrcoef(y_arr, y_hat)[0, 1]) if np.std(y_hat) > 0 else float("nan")
+    phi_ml = ml_fit.shap_values(x_arr)
+    rows.append(
+        {
+            "method": ml_name,
+            "eta": float(eta),
+            "slope": ml_fit.effective_slope,
+            "intercept": ml_fit.effective_intercept,
+            "RMSE": float(np.sqrt(np.mean(resid**2))),
+            "MAE": float(np.mean(np.abs(resid))),
+            "R_xy": r_xy,
+            "R2": float(1.0 - np.sum(resid**2) / ss_tot) if ss_tot > 0 else float("nan"),
+            **cv_metrics[ml_name],
+            "mean_abs_SHAP": float(np.mean(np.abs(phi_ml))),
+        }
+    )
+    return pd.DataFrame(rows).set_index("method")
 
-    df = pd.DataFrame(rows).set_index("method")
-    return df, lin_fits, shap_fit, rf_fit
+
+def compare_with_shap(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    cv_folds: int = 5,
+    seed: int = 42,
+    linear_results: Optional[Dict[str, RegressionResult]] = None,
+    shap_result: Optional[SHAPRegressorResult] = None,
+) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], SHAPRegressorResult]:
+    """Compara SLR, GOR2, GOR1 y SHAP (GBRT) con métricas in-sample, CV k-fold y atribución SHAP."""
+    x_arr, y_arr = validate_inputs(x, y)
+    lin_fits = linear_results if linear_results is not None else fit_all(x_arr, y_arr, eta=eta)
+    shap_fit = shap_result if shap_result is not None else fit_shap_regressor(x_arr, y_arr)
+    cv_metrics = cross_validate_four_models(x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed)
+    df = _build_four_model_table(x_arr, y_arr, lin_fits, "SHAP", shap_fit, cv_metrics, eta)
+    return df, lin_fits, shap_fit
+
+
+def compare_with_rf(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    cv_folds: int = 5,
+    seed: int = 42,
+    linear_results: Optional[Dict[str, RegressionResult]] = None,
+    rf_result: Optional[RFRegressorResult] = None,
+) -> Tuple[pd.DataFrame, Dict[str, RegressionResult], RFRegressorResult]:
+    """Compara SLR, GOR2, GOR1 y RF (Random Forest) con métricas in-sample, CV k-fold y atribución TreeSHAP."""
+    x_arr, y_arr = validate_inputs(x, y)
+    lin_fits = linear_results if linear_results is not None else fit_all(x_arr, y_arr, eta=eta)
+    rf_fit = rf_result if rf_result is not None else fit_rf_regressor(x_arr, y_arr, seed=seed)
+    cv_metrics = cross_validate_rf_models(x_arr, y_arr, eta=eta, n_folds=cv_folds, seed=seed)
+    df = _build_four_model_table(x_arr, y_arr, lin_fits, "RF", rf_fit, cv_metrics, eta)
+    return df, lin_fits, rf_fit
 
 
 def eta_sensitivity_with_shap(
@@ -930,38 +978,51 @@ def eta_sensitivity_with_shap(
     cv_folds: int = 5,
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Evalúa sensibilidad a ``eta`` comparando SLR, GOR2, GOR1, SHAP (GBRT) y RF."""
+    """Evalúa sensibilidad a ``eta`` comparando SLR, GOR2, GOR1 y SHAP (GBRT)."""
     x_arr, y_arr = validate_inputs(x, y)
     shap_fit = fit_shap_regressor(x_arr, y_arr)
-    rf_fit = fit_rf_regressor(x_arr, y_arr, seed=seed)
     frames = []
     for e in etas:
-        df_e, _, _, _ = compare_with_shap(
-            x_arr,
-            y_arr,
-            eta=float(e),
-            cv_folds=cv_folds,
-            seed=seed,
-            shap_result=shap_fit,
-            rf_result=rf_fit,
+        df_e, _, _ = compare_with_shap(
+            x_arr, y_arr, eta=float(e), cv_folds=cv_folds, seed=seed, shap_result=shap_fit
         )
         frames.append(df_e.reset_index())
     return pd.concat(frames, ignore_index=True).set_index(["eta", "method"])
 
 
-def bootstrap_comparison_with_shap(
+def eta_sensitivity_with_rf(
     x: ArrayLike,
     y: ArrayLike,
+    etas: Sequence[float] = (0.5, 1.0, 2.0),
+    cv_folds: int = 5,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Evalúa sensibilidad a ``eta`` comparando SLR, GOR2, GOR1 y RF (Random Forest)."""
+    x_arr, y_arr = validate_inputs(x, y)
+    rf_fit = fit_rf_regressor(x_arr, y_arr, seed=seed)
+    frames = []
+    for e in etas:
+        df_e, _, _ = compare_with_rf(
+            x_arr, y_arr, eta=float(e), cv_folds=cv_folds, seed=seed, rf_result=rf_fit
+        )
+        frames.append(df_e.reset_index())
+    return pd.concat(frames, ignore_index=True).set_index(["eta", "method"])
+
+
+def _bootstrap_four_models(
+    x: ArrayLike,
+    y: ArrayLike,
+    ml_method: str,
     eta: float = 1.0,
     n_boot: int = 200,
     ci: float = 0.95,
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Intervalos de confianza bootstrap (95 %) para pendiente, RMSE y mean|SHAP| de los 5 modelos."""
     x_arr, y_arr = validate_inputs(x, y)
     rng = np.random.default_rng(seed)
     n = x_arr.size
-    draws: Dict[str, List[Tuple[float, float, float]]] = {m: [] for m in ALL_COMPARED_METHODS}
+    methods = (*METHODS, ml_method)
+    draws: Dict[str, List[Tuple[float, float, float]]] = {m: [] for m in methods}
 
     for b in range(n_boot):
         idx = rng.integers(0, n, n)
@@ -976,21 +1037,22 @@ def bootstrap_comparison_with_shap(
             m_shap = float(np.mean(np.abs(linear_shap_values(xb, lin[m]))))
             draws[m].append((lin[m].slope, rmse, m_shap))
 
-        sf = fit_shap_regressor(xb, yb, n_estimators=35, learning_rate=0.08, max_depth=3)
-        pred_s = sf.predict(xb)
-        draws["SHAP"].append(
-            (sf.effective_slope, float(np.sqrt(np.mean((yb - pred_s) ** 2))), float(np.mean(np.abs(pred_s - float(pred_s.mean())))))
-        )
-
-        rf = fit_rf_regressor(xb, yb, n_estimators=30, max_depth=4, seed=seed + b)
-        pred_r = rf.predict(xb)
-        draws["RF"].append(
-            (rf.effective_slope, float(np.sqrt(np.mean((yb - pred_r) ** 2))), float(np.mean(np.abs(pred_r - float(pred_r.mean())))))
+        if ml_method == "SHAP":
+            mf = fit_shap_regressor(xb, yb, n_estimators=35, learning_rate=0.08, max_depth=3)
+        else:
+            mf = fit_rf_regressor(xb, yb, n_estimators=30, max_depth=4, seed=seed + b)
+        pred_m = mf.predict(xb)
+        draws[ml_method].append(
+            (
+                mf.effective_slope,
+                float(np.sqrt(np.mean((yb - pred_m) ** 2))),
+                float(np.mean(np.abs(pred_m - float(pred_m.mean())))),
+            )
         )
 
     alpha = (1.0 - ci) / 2.0
     rows = []
-    for m in ALL_COMPARED_METHODS:
+    for m in methods:
         arr = np.asarray(draws[m], dtype=float)
         lo, hi = np.quantile(arr, [alpha, 1.0 - alpha], axis=0)
         rows.append(
@@ -1006,6 +1068,30 @@ def bootstrap_comparison_with_shap(
             }
         )
     return pd.DataFrame(rows).set_index("method")
+
+
+def bootstrap_comparison_with_shap(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    n_boot: int = 200,
+    ci: float = 0.95,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Intervalos de confianza bootstrap (95 %) para SLR, GOR2, GOR1 y SHAP (GBRT)."""
+    return _bootstrap_four_models(x, y, ml_method="SHAP", eta=eta, n_boot=n_boot, ci=ci, seed=seed)
+
+
+def bootstrap_comparison_with_rf(
+    x: ArrayLike,
+    y: ArrayLike,
+    eta: float = 1.0,
+    n_boot: int = 200,
+    ci: float = 0.95,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Intervalos de confianza bootstrap (95 %) para SLR, GOR2, GOR1 y RF (Random Forest)."""
+    return _bootstrap_four_models(x, y, ml_method="RF", eta=eta, n_boot=n_boot, ci=ci, seed=seed)
 
 
 def load_uci_pair(

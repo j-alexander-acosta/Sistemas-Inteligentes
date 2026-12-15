@@ -126,34 +126,37 @@ def plot_eta_sensitivity(
     return fig
 
 
-def plot_regression_with_shap(
+def _plot_regression_with_ml(
     x: ArrayLike,
     y: ArrayLike,
     linear_results: Dict[str, RegressionResult],
-    shap_result: object,
-    rf_result: Optional[object] = None,
-    x_label: str = "Age (X)",
-    y_label: str = "Num of pregnancies (Y)",
-    title: Optional[str] = None,
-    save_path: Optional[PathLike] = None,
-    dpi: int = 300,
-    lang: str = "es",
+    ml_result: object,
+    ml_key: str,
+    ml_display_es: str,
+    ml_display_en: str,
+    x_label: str,
+    y_label: str,
+    title: Optional[str],
+    save_path: Optional[PathLike],
+    dpi: int,
+    lang: str,
 ) -> plt.Figure:
-    """Grafica SLR, GOR2, GOR1, SHAP (GBRT) y Random Forest (RF) + perfiles de atribución SHAP."""
+    """Grafica SLR, GOR2, GOR1 y un modelo ML ('SHAP' o 'RF') + perfil de atribución SHAP."""
     is_en = lang == "en"
     x_arr = np.asarray(x, dtype=float)
     y_arr = np.asarray(y, dtype=float)
     pad = 0.04 * (x_arr.max() - x_arr.min())
     grid = np.linspace(x_arr.min() - pad, x_arr.max() + pad, 240)
     x_mean = float(x_arr.mean())
+    ml_name = ml_display_en if is_en else ml_display_es
 
-    fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.5))
+    fig, axes = plt.subplots(1, 2, figsize=(13.2, 5.4))
 
     # Panel A: Ajuste en espacio original (X, Y)
     ax = axes[0]
     obs_lbl = f"Observations (n={x_arr.size})" if is_en else f"Observaciones (n={x_arr.size})"
     ax.scatter(
-        x_arr, y_arr, s=20, alpha=0.42, color="0.40", edgecolor="white", linewidth=0.35, label=obs_lbl, zorder=2
+        x_arr, y_arr, s=20, alpha=0.45, color="0.40", edgecolor="white", linewidth=0.35, label=obs_lbl, zorder=2
     )
     for name in METHODS:
         if name not in linear_results:
@@ -167,22 +170,10 @@ def plot_regression_with_shap(
             **METHOD_STYLES[name],  # type: ignore[arg-type]
         )
 
-    y_shap_grid = shap_result.predict(grid)  # type: ignore[attr-defined]
-    eff_s = getattr(shap_result, "effective_slope", float("nan"))
-    shap_lbl = (
-        f"SHAP (GBRT): eff. slope={eff_s:.3f}" if is_en else f"SHAP (GBRT): pend. ef.={eff_s:.3f}"
-    )
-    ax.plot(grid, y_shap_grid, label=shap_lbl, zorder=5, **METHOD_STYLES["SHAP"])  # type: ignore[arg-type]
-
-    if rf_result is not None:
-        y_rf_grid = rf_result.predict(grid)  # type: ignore[attr-defined]
-        eff_rf = getattr(rf_result, "effective_slope", float("nan"))
-        rf_lbl = (
-            f"Random Forest (RF): eff. slope={eff_rf:.3f}"
-            if is_en
-            else f"Random Forest (RF): pend. ef.={eff_rf:.3f}"
-        )
-        ax.plot(grid, y_rf_grid, label=rf_lbl, zorder=6, **METHOD_STYLES["RF"])  # type: ignore[arg-type]
+    y_ml_grid = ml_result.predict(grid)  # type: ignore[attr-defined]
+    eff_s = getattr(ml_result, "effective_slope", float("nan"))
+    ml_lbl = f"{ml_name}: eff. slope={eff_s:.3f}" if is_en else f"{ml_name}: pend. ef.={eff_s:.3f}"
+    ax.plot(grid, y_ml_grid, label=ml_lbl, zorder=5, **METHOD_STYLES[ml_key])  # type: ignore[arg-type]
 
     eta = next((r.eta for r in linear_results.values() if r.eta is not None), None)
     ax.set_xlabel(x_label)
@@ -191,10 +182,13 @@ def plot_regression_with_shap(
         ax.set_title(title)
     else:
         eta_txt = f" (η = {eta:g})" if eta is not None else ""
-        models_txt = "SLR vs GOR2 vs GOR1 vs SHAP vs RF" if rf_result is not None else "SLR vs GOR2 vs GOR1 vs SHAP"
-        ax.set_title(f"(A) {models_txt}{eta_txt}" if is_en else f"(A) Ajuste: {models_txt}{eta_txt}")
+        ax.set_title(
+            f"(A) SLR vs GOR2 vs GOR1 vs {ml_key}{eta_txt}"
+            if is_en
+            else f"(A) Ajuste: SLR vs GOR2 vs GOR1 vs {ml_key}{eta_txt}"
+        )
     ax.grid(alpha=0.3)
-    ax.legend(loc="upper left", fontsize=8.0, framealpha=0.92)
+    ax.legend(loc="upper left", fontsize=8.2, framealpha=0.92)
 
     # Panel B: Curvas de atribución SHAP phi_X(x)
     ax_s = axes[1]
@@ -213,28 +207,16 @@ def plot_regression_with_shap(
             **METHOD_STYLES[name],  # type: ignore[arg-type]
         )
 
-    phi_shap_grid = shap_result.shap_values(grid)  # type: ignore[attr-defined]
-    phi_shap_obs = shap_result.shap_values(x_arr)  # type: ignore[attr-defined]
-    mean_abs_shap = float(np.mean(np.abs(phi_shap_obs)))
+    phi_ml_grid = ml_result.shap_values(grid)  # type: ignore[attr-defined]
+    phi_ml_obs = ml_result.shap_values(x_arr)  # type: ignore[attr-defined]
+    mean_abs_ml = float(np.mean(np.abs(phi_ml_obs)))
     ax_s.plot(
         grid,
-        phi_shap_grid,
-        label=f"SHAP (GBRT) TreeSHAP (mean|φ|={mean_abs_shap:.3f})",
+        phi_ml_grid,
+        label=f"{ml_name} TreeSHAP (mean|φ|={mean_abs_ml:.3f})",
         zorder=5,
-        **METHOD_STYLES["SHAP"],  # type: ignore[arg-type]
+        **METHOD_STYLES[ml_key],  # type: ignore[arg-type]
     )
-
-    if rf_result is not None:
-        phi_rf_grid = rf_result.shap_values(grid)  # type: ignore[attr-defined]
-        phi_rf_obs = rf_result.shap_values(x_arr)  # type: ignore[attr-defined]
-        mean_abs_rf = float(np.mean(np.abs(phi_rf_obs)))
-        ax_s.plot(
-            grid,
-            phi_rf_grid,
-            label=f"Random Forest TreeSHAP (mean|φ|={mean_abs_rf:.3f})",
-            zorder=6,
-            **METHOD_STYLES["RF"],  # type: ignore[arg-type]
-        )
 
     ax_s.set_xlabel(x_label)
     ax_s.set_ylabel(
@@ -246,13 +228,53 @@ def plot_regression_with_shap(
         else "(B) Perfil de Atribución SHAP Exacta φ(x)"
     )
     ax_s.grid(alpha=0.3)
-    ax_s.legend(loc="upper left", fontsize=7.8, framealpha=0.92)
+    ax_s.legend(loc="upper left", fontsize=8.0, framealpha=0.92)
 
     fig.tight_layout()
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
     return fig
+
+
+def plot_regression_with_shap(
+    x: ArrayLike,
+    y: ArrayLike,
+    linear_results: Dict[str, RegressionResult],
+    shap_result: object,
+    x_label: str = "Age (X)",
+    y_label: str = "Num of pregnancies (Y)",
+    title: Optional[str] = None,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Grafica SLR, GOR2, GOR1 y SHAP (GBRT) + perfiles de atribución SHAP."""
+    return _plot_regression_with_ml(
+        x, y, linear_results, shap_result,
+        ml_key="SHAP", ml_display_es="SHAP (GBRT)", ml_display_en="SHAP (GBRT)",
+        x_label=x_label, y_label=y_label, title=title, save_path=save_path, dpi=dpi, lang=lang,
+    )
+
+
+def plot_regression_with_rf(
+    x: ArrayLike,
+    y: ArrayLike,
+    linear_results: Dict[str, RegressionResult],
+    rf_result: object,
+    x_label: str = "Age (X)",
+    y_label: str = "Num of pregnancies (Y)",
+    title: Optional[str] = None,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Grafica SLR, GOR2, GOR1 y Random Forest (RF) + perfiles de atribución."""
+    return _plot_regression_with_ml(
+        x, y, linear_results, rf_result,
+        ml_key="RF", ml_display_es="Random Forest (RF)", ml_display_en="Random Forest (RF)",
+        x_label=x_label, y_label=y_label, title=title, save_path=save_path, dpi=dpi, lang=lang,
+    )
 
 
 def plot_global_shap_attribution(
@@ -263,64 +285,89 @@ def plot_global_shap_attribution(
     dpi: int = 300,
     lang: str = "es",
 ) -> plt.Figure:
-    """Gráfico lado a lado (estilo Figura 8): TreeSHAP (GBDT) vs Importancia Gini (Random Forest)."""
+    """Gráfico de barras horizontales de atribución global TreeSHAP (GBDT, Figura 8A)."""
     is_en = lang == "en"
-    has_rf = "rf_gini_importance" in ranking.columns
+    sub = ranking.head(top_n).iloc[::-1]
     sel_set = set(selected_pair)
+    colors = ["#2563eb" if f in sel_set else "#dc2626" for f in sub["feature"]]
 
-    if has_rf:
-        fig, axes = plt.subplots(1, 2, figsize=(14.2, 5.4))
-        ax_l, ax_r = axes[0], axes[1]
-    else:
-        fig, ax_l = plt.subplots(figsize=(8.4, 5.2))
-        ax_r = None
-
-    # Panel A: TreeSHAP (GBDT)
-    sub_s = ranking.head(top_n).iloc[::-1]
-    colors_s = ["#2563eb" if f in sel_set else "#dc2626" for f in sub_s["feature"]]
-    bars_s = ax_l.barh(
-        sub_s["feature"], sub_s["mean_abs_shap"], color=colors_s, alpha=0.88, edgecolor="#1e293b", linewidth=0.5
+    fig, ax = plt.subplots(figsize=(8.4, 5.2))
+    bars = ax.barh(
+        sub["feature"], sub["mean_abs_shap"], color=colors, alpha=0.88, edgecolor="#1e293b", linewidth=0.5
     )
-    max_s = float(sub_s["mean_abs_shap"].max()) if len(sub_s) else 1.0
-    for bar, pct in zip(bars_s, sub_s["share_pct"]):
+    max_val = float(sub["mean_abs_shap"].max()) if len(sub) else 1.0
+    for bar, pct in zip(bars, sub["share_pct"]):
         w = bar.get_width()
-        ax_l.text(w + max_s * 0.015, bar.get_y() + bar.get_height() / 2.0, f"{w:.3f} ({pct:.1f}%)", va="center", fontsize=7.8)
-    ax_l.set_xlabel("Mean |SHAP| Impact (log-odds)" if is_en else "Impacto Medio |SHAP| en Predicción (log-odds)")
-    ax_l.set_ylabel("Clinical Risk Factors (UCI)" if is_en else "Factores de Riesgo Clínicos (UCI)")
-    ax_l.set_title(
-        "(A) Post-Hoc TreeSHAP Explainability (GBDT)"
-        if is_en
-        else "(A) Explicabilidad Post-Hoc TreeSHAP (GBDT)"
-    )
-    ax_l.set_xlim(0.0, max_s * 1.34)
-    ax_l.grid(axis="x", linestyle="--", alpha=0.35)
-
-    # Panel B: Random Forest Gini
-    if ax_r is not None:
-        sub_rf = ranking.sort_values("rf_gini_importance", ascending=False).head(top_n).iloc[::-1]
-        colors_rf = ["#2563eb" if f in sel_set else "#ea580c" for f in sub_rf["feature"]]
-        bars_rf = ax_r.barh(
-            sub_rf["feature"], sub_rf["rf_gini_importance"], color=colors_rf, alpha=0.88, edgecolor="#1e293b", linewidth=0.5
+        ax.text(
+            w + max_val * 0.015,
+            bar.get_y() + bar.get_height() / 2.0,
+            f"{w:.3f} ({pct:.1f}%)",
+            va="center",
+            fontsize=8.0,
         )
-        max_rf = float(sub_rf["rf_gini_importance"].max()) if len(sub_rf) else 1.0
-        for bar in bars_rf:
-            w = bar.get_width()
-            ax_r.text(w + max_rf * 0.015, bar.get_y() + bar.get_height() / 2.0, f"{w:.3f}", va="center", fontsize=7.8)
-        ax_r.set_xlabel("Relative Feature Importance (Gini)" if is_en else "Importancia Relativa de la Característica (Gini)")
-        ax_r.set_title(
-            "(B) Random Forest Feature Importance (Mean Gini Decrease)"
-            if is_en
-            else "(B) Importancia Relativa Random Forest (Impureza de Gini)"
-        )
-        ax_r.set_xlim(0.0, max_rf * 1.24)
-        ax_r.grid(axis="x", linestyle="--", alpha=0.35)
 
-    fig.suptitle(
-        f"Global Risk Factor Attribution — Selected Pair in Blue ({selected_pair[0]} vs {selected_pair[1]})"
+    ax.set_xlabel(
+        "Mean |SHAP| Impact on Prediction (log-odds)"
         if is_en
-        else f"Atribución Global de Factores de Riesgo — Par Seleccionado en Azul ({selected_pair[0]} vs {selected_pair[1]})",
-        fontsize=11.5,
+        else "Impacto Medio |SHAP| en Predicción (log-odds)"
     )
+    ax.set_ylabel("Clinical Risk Factors (UCI Dataset)" if is_en else "Factores de Riesgo Clínicos (Dataset UCI)")
+    ax.set_title(
+        f"Global TreeSHAP Attribution — Selected Pair in Blue ({selected_pair[0]} vs {selected_pair[1]})"
+        if is_en
+        else f"Atribución Global TreeSHAP — Par Seleccionado en Azul ({selected_pair[0]} vs {selected_pair[1]})"
+    )
+    ax.set_xlim(0.0, max_val * 1.32)
+    ax.grid(axis="x", linestyle="--", alpha=0.35)
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_global_rf_importance(
+    ranking: pd.DataFrame,
+    selected_pair: Tuple[str, str] = ("Age", "Num of pregnancies"),
+    top_n: int = 12,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Gráfico de barras horizontales de importancia relativa Gini en Random Forest (Figura 8B)."""
+    is_en = lang == "en"
+    sub = ranking.sort_values("rf_gini_importance", ascending=False).head(top_n).iloc[::-1]
+    sel_set = set(selected_pair)
+    colors = ["#2563eb" if f in sel_set else "#ea580c" for f in sub["feature"]]
+
+    fig, ax = plt.subplots(figsize=(8.4, 5.2))
+    bars = ax.barh(
+        sub["feature"], sub["rf_gini_importance"], color=colors, alpha=0.88, edgecolor="#1e293b", linewidth=0.5
+    )
+    max_val = float(sub["rf_gini_importance"].max()) if len(sub) else 1.0
+    for bar in bars:
+        w = bar.get_width()
+        ax.text(
+            w + max_val * 0.015,
+            bar.get_y() + bar.get_height() / 2.0,
+            f"{w:.3f} ({w * 100:.1f}%)",
+            va="center",
+            fontsize=8.0,
+        )
+
+    ax.set_xlabel(
+        "Relative Feature Importance (Mean Gini Impurity Decrease)"
+        if is_en
+        else "Importancia Relativa de la Característica (Impureza de Gini)"
+    )
+    ax.set_ylabel("Clinical Risk Factors (UCI Dataset)" if is_en else "Factores de Riesgo Clínicos (Dataset UCI)")
+    ax.set_title(
+        f"Global Random Forest Importance (Gini) — Selected Pair in Blue ({selected_pair[0]} vs {selected_pair[1]})"
+        if is_en
+        else f"Importancia Global Random Forest (Gini) — Par Seleccionado en Azul ({selected_pair[0]} vs {selected_pair[1]})"
+    )
+    ax.set_xlim(0.0, max_val * 1.32)
+    ax.grid(axis="x", linestyle="--", alpha=0.35)
     fig.tight_layout()
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)
@@ -334,15 +381,14 @@ def plot_eta_sensitivity_with_shap(
     dpi: int = 300,
     lang: str = "es",
 ) -> plt.Figure:
-    """Grafica pendiente (o efectiva), RMSE en muestra y CV RMSE vs ``eta`` para los 5 modelos."""
+    """Grafica pendiente (o efectiva), RMSE en muestra y CV RMSE vs ``eta`` para SLR, GOR2, GOR1 y el modelo ML presente."""
     is_en = lang == "en"
     df = sensitivity.reset_index()
-    fig, axes = plt.subplots(1, 3, figsize=(15.0, 4.6))
+    present = [m for m in ("SLR", "GOR2", "GOR1", "SHAP", "RF") if m in set(df["method"])]
+    fig, axes = plt.subplots(1, 3, figsize=(14.6, 4.5))
 
-    for name in ("SLR", "GOR2", "GOR1", "SHAP", "RF"):
+    for name in present:
         sub = df[df["method"] == name].sort_values("eta")
-        if sub.empty:
-            continue
         style = {k: v for k, v in METHOD_STYLES[name].items() if k != "linestyle"}
         ls = "--" if name in {"SLR", "SHAP"} else (":" if name == "RF" else "-")
         axes[0].plot(sub["eta"], sub["slope"], marker="o", linestyle=ls, label=name, **style)  # type: ignore[arg-type]
@@ -363,12 +409,13 @@ def plot_eta_sensitivity_with_shap(
         ax.set_xlabel(xlab)
         ax.set_ylabel(ylab)
         ax.grid(alpha=0.3)
-        ax.legend(fontsize=8.2)
+        ax.legend(fontsize=8.5)
 
+    models_title = " vs ".join(present)
     fig.suptitle(
-        "Sensitivity Analysis to η: SLR vs GOR2 vs GOR1 vs SHAP (GBRT) vs RF"
+        f"Sensitivity Analysis to η: {models_title}"
         if is_en
-        else "Análisis de Sensibilidad a η: SLR vs GOR2 vs GOR1 vs SHAP (GBRT) vs Random Forest"
+        else f"Análisis de Sensibilidad a η: {models_title}"
     )
     fig.tight_layout()
     if save_path is not None:
