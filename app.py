@@ -13,6 +13,7 @@ Ejecución:
 
 from __future__ import annotations
 
+import importlib
 import io
 import os
 import random
@@ -482,9 +483,22 @@ def _fig_to_png_bytes(fig: Any, dpi: int = 300) -> bytes:
 
 
 @st.cache_data(show_spinner=False)
-def _cached_uci_dataset_and_shap() -> Tuple[pd.DataFrame, Any]:
-    df_uci = load_uci_cervical_dataset(DEFAULT_UCI_CSV)
-    report = compute_global_shap_ranking(df_uci, target_col="Biopsy", seed=42)
+def _cached_uci_dataset_and_shap(_schema_version: int = 2) -> Tuple[pd.DataFrame, Any]:
+    import cervical_stats.shap_comparison as _sc
+
+    if not hasattr(_sc.GlobalSHAPReport, "__dataclass_fields__") or "rf_roc_auc_test" not in _sc.GlobalSHAPReport.__dataclass_fields__:
+        importlib.reload(_sc)
+    df_uci = _sc.load_uci_cervical_dataset(DEFAULT_UCI_CSV)
+    report = _sc.compute_global_shap_ranking(df_uci, target_col="Biopsy", seed=42)
+    return df_uci, report
+
+
+def _get_uci_dataset_and_report() -> Tuple[pd.DataFrame, Any]:
+    """Obtiene el dataset UCI y el reporte global, invalidando caché obsoleta tras hot-reload."""
+    df_uci, report = _cached_uci_dataset_and_shap(2)
+    if not hasattr(report, "rf_roc_auc_test") or "rf_gini_importance" not in report.ranking.columns:
+        _cached_uci_dataset_and_shap.clear()
+        df_uci, report = _cached_uci_dataset_and_shap(2)
     return df_uci, report
 
 
@@ -556,7 +570,7 @@ def render_regression_lab() -> None:
         if not DEFAULT_UCI_CSV.exists():
             st.error(_t("reg_uci_missing_err", path=DEFAULT_UCI_CSV))
             return
-        df_uci, global_report = _cached_uci_dataset_and_shap()
+        df_uci, global_report = _get_uci_dataset_and_report()
         preset_labels = [f"{a}  vs  {b}  —  {desc}" for a, b, desc in RECOMMENDED_SHAP_PAIRS]
         custom_pair = st.checkbox(_t("reg_uci_custom_pair"), value=False, key=f"reg_uci_custom_{source}")
         if not custom_pair:
