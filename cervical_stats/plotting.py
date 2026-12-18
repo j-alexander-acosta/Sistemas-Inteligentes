@@ -26,6 +26,7 @@ METHOD_STYLES: Dict[str, Dict[str, object]] = {
     "SHAP": {"color": "#7c3aed", "linestyle": "-", "linewidth": 2.3},
     "RF": {"color": "#ea580c", "linestyle": ":", "linewidth": 2.6},
     "RF-GOR1": {"color": "#0d9488", "linestyle": "-", "linewidth": 2.6},
+    "AI-EIV": {"color": "#db2777", "linestyle": "-", "linewidth": 2.8},
 }
 
 
@@ -508,7 +509,7 @@ def plot_eta_sensitivity_with_shap(
     """Grafica pendiente (o efectiva), RMSE en muestra y CV RMSE vs ``eta`` para SLR, GOR2, GOR1 y el modelo ML presente."""
     is_en = lang == "en"
     df = sensitivity.reset_index()
-    present = [m for m in ("SLR", "GOR2", "GOR1", "SHAP", "RF", "RF-GOR1") if m in set(df["method"])]
+    present = [m for m in ("SLR", "GOR2", "GOR1", "AI-EIV", "SHAP", "RF", "RF-GOR1") if m in set(df["method"])]
     fig, axes = plt.subplots(1, 3, figsize=(14.6, 4.5))
 
     for name in present:
@@ -541,6 +542,259 @@ def plot_eta_sensitivity_with_shap(
         if is_en
         else f"Análisis de Sensibilidad a η: {models_title}"
     )
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_regression_with_ai_eiv(
+    x: ArrayLike,
+    y: ArrayLike,
+    linear_results: Dict[str, RegressionResult],
+    ai_result: object,
+    true_slope: Optional[float] = None,
+    true_intercept: Optional[float] = None,
+    outlier_mask: Optional[ArrayLike] = None,
+    x_label: str = "X",
+    y_label: str = "Y",
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Figura 2 paneles (300 DPI): (A) Rectas Y=MX+C (SLR, GOR2, GOR1, AI-EIV) y (B) Convergencia IA."""
+    is_en = lang == "en"
+    x_arr = np.asarray(x, dtype=float)
+    y_arr = np.asarray(y, dtype=float)
+    grid = np.linspace(float(x_arr.min()), float(x_arr.max()), 240)
+
+    fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.2))
+    ax = axes[0]
+
+    if outlier_mask is not None:
+        mask = np.asarray(outlier_mask, dtype=bool)
+        ax.scatter(
+            x_arr[~mask], y_arr[~mask], s=22, alpha=0.58, color="#64748b", edgecolors="none",
+            label=(f"Inliers (n={int((~mask).sum())})" if is_en else f"Datos normales (n={int((~mask).sum())})"),
+            zorder=2,
+        )
+        if mask.any():
+            ax.scatter(
+                x_arr[mask], y_arr[mask], s=38, alpha=0.90, color="#ef4444", marker="x", linewidths=1.6,
+                label=(f"Outliers (n={int(mask.sum())})" if is_en else f"Atípicos / Outliers (n={int(mask.sum())})"),
+                zorder=3,
+            )
+    else:
+        ax.scatter(
+            x_arr, y_arr, s=22, alpha=0.55, color="#64748b", edgecolors="none",
+            label=(f"Observations (n={x_arr.size})" if is_en else f"Observaciones (n={x_arr.size})"),
+            zorder=2,
+        )
+
+    if true_slope is not None and true_intercept is not None:
+        ax.plot(
+            grid, true_intercept + true_slope * grid,
+            color="#111827", linestyle=":", linewidth=2.2,
+            label=(f"True: y = {true_slope:.3f}x {true_intercept:+.2f}" if is_en else f"Verdadera: y = {true_slope:.3f}x {true_intercept:+.2f}"),
+            zorder=4,
+        )
+
+    y_span = max(1.0, float(np.percentile(y_arr, 95) - np.percentile(y_arr, 5)))
+    y_med = float(np.median(y_arr))
+    for name in ("SLR", "GOR2", "GOR1"):
+        if name in linear_results:
+            r = linear_results[name]
+            y_pred = r.predict(grid)
+            if name == "GOR2" and float(np.max(np.abs(y_pred - y_med))) > 3.0 * y_span:
+                continue
+            ax.plot(
+                grid, y_pred,
+                label=f"{name}: y = {r.slope:.3f}x {r.intercept:+.2f}",
+                zorder=4, **METHOD_STYLES[name],  # type: ignore[arg-type]
+            )
+
+    y_ai = ai_result.predict(grid)  # type: ignore[attr-defined]
+    ai_m = float(getattr(ai_result, "slope", float("nan")))
+    ai_c = float(getattr(ai_result, "intercept", float("nan")))
+    ax.plot(
+        grid, y_ai,
+        label=f"AI-EIV: y = {ai_m:.3f}x {ai_c:+.2f}",
+        zorder=6, **METHOD_STYLES["AI-EIV"],  # type: ignore[arg-type]
+    )
+    ax.set_xlabel(x_label)
+    ax.set_ylabel(y_label)
+    ax.set_title(
+        "(A) Linear Equations Y = MX + C: AI-EIV vs SLR / GOR2 / GOR1"
+        if is_en
+        else "(A) Ecuaciones Lineales Y = MX + C: AI-EIV vs SLR / GOR2 / GOR1"
+    )
+    ax.grid(alpha=0.3)
+    ax.legend(loc="best", fontsize=8.0, framealpha=0.92)
+
+    # Panel B: Curva de convergencia de la pérdida Cauchy-EIV del optimizador IA
+    ax_c = axes[1]
+    hist = list(getattr(ai_result, "loss_history", []))
+    opt_name = str(getattr(ai_result, "optimizer", "de_hybrid"))
+    if hist:
+        steps = np.arange(1, len(hist) + 1)
+        ax_c.plot(steps, hist, color="#db2777", linewidth=2.2, label="Cauchy-EIV Loss")
+        ax_c.fill_between(steps, hist, min(hist), color="#db2777", alpha=0.10)
+        if opt_name == "de_hybrid":
+            n_gen = int(getattr(ai_result, "n_generations", 0))
+            if 0 < n_gen < len(hist):
+                ax_c.axvline(
+                    n_gen + 1, color="#334155", linestyle="--", linewidth=1.3,
+                    label=("DE → Adam refinement" if is_en else "DE → Refinamiento Adam"),
+                )
+    ax_c.set_xlabel("Iteration (DE generation / Adam step)" if is_en else "Iteración (Generación DE / Paso Adam)")
+    ax_c.set_ylabel("Robust Orthogonal Loss L(M, C)" if is_en else "Pérdida Ortogonal Robusta L(M, C)")
+    ax_c.set_title(
+        f"(B) AI-EIV Optimizer Convergence ({opt_name})"
+        if is_en
+        else f"(B) Convergencia del Optimizador IA ({opt_name})"
+    )
+    ax_c.grid(alpha=0.3)
+    ax_c.legend(fontsize=8.5, framealpha=0.92)
+
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_monte_carlo_benchmark(
+    summary_df: pd.DataFrame,
+    win_df: pd.DataFrame,
+    scenario_labels: Optional[Dict[str, str]] = None,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Gráfica comparativa 2 paneles del benchmark Monte Carlo: RMSE_true_line y |M - M_true|."""
+    is_en = lang == "en"
+    scenarios = list(win_df.index)
+    methods = [m for m in ("SLR", "GOR2", "GOR1", "AI-EIV") if m in set(summary_df["method"])]
+    x_pos = np.arange(len(scenarios))
+    width = 0.19
+
+    fig, axes = plt.subplots(1, 2, figsize=(14.0, 5.2))
+    metrics = [
+        ("RMSE_true_line_mean", "RMSE_true_line_std", "(A) True-Line Recovery Error (RMSE_true_line)" if is_en else "(A) Error de Recta Verdadera (RMSE_true_line)"),
+        ("abs_slope_err_mean", "abs_slope_err_std", "(B) Mean Absolute Slope Error |M − M_true|" if is_en else "(B) Error Absoluto Medio de Pendiente |M − M_true|"),
+    ]
+
+    for ax, (col_m, col_s, title) in zip(axes, metrics):
+        for i, m_name in enumerate(methods):
+            sub = summary_df[summary_df["method"] == m_name].set_index("scenario")
+            vals = [float(sub.loc[sc, col_m]) for sc in scenarios]
+            errs = [float(sub.loc[sc, col_s]) for sc in scenarios]
+            color = str(METHOD_STYLES[m_name]["color"])
+            offset = (i - (len(methods) - 1) / 2.0) * width
+            ax.bar(
+                x_pos + offset, vals, width=width, yerr=errs, capsize=3,
+                color=color, alpha=0.88, edgecolor="#1e293b", linewidth=0.5, label=m_name,
+            )
+        short_labels = [
+            (scenario_labels.get(sc, sc) if scenario_labels else sc).replace(" (", "\n(")
+            for sc in scenarios
+        ]
+        ax.set_xticks(x_pos)
+        ax.set_xticklabels(short_labels, fontsize=8.2)
+        ax.set_title(title)
+        ax.set_ylabel("Lower is better" if is_en else "Menor es mejor")
+        ax.grid(axis="y", linestyle="--", alpha=0.35)
+        ax.legend(fontsize=8.5, framealpha=0.92)
+
+    fig.suptitle(
+        "Monte Carlo Multi-Scenario Benchmark: AI-EIV vs SLR / GOR2 / GOR1"
+        if is_en
+        else "Benchmark Monte Carlo Multi-Escenario: AI-EIV vs SLR / GOR2 / GOR1",
+        fontsize=12,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_multivariate_cancer_roc_pr(
+    report: object,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Curvas ROC y Precision-Recall de la Ecuación Múltiple vs Random Forest y GBDT."""
+    is_en = lang == "en"
+    palette = {
+        "Ecuación Múltiple (L2)": "#2563eb",
+        "Random Forest": "#ea580c",
+        "GBDT (SHAP)": "#7c3aed",
+    }
+    fig, axes = plt.subplots(1, 2, figsize=(12.8, 4.9))
+    ax_roc, ax_pr = axes
+
+    roc_curves = getattr(report, "roc_curves")
+    pr_curves = getattr(report, "pr_curves")
+    tbl = getattr(report, "metrics_table")
+    pos_rate = float(getattr(report, "positive_rate", 0.064))
+
+    ax_roc.plot([0, 1], [0, 1], linestyle="--", color="#94a3b8", linewidth=1.2, label="Azar (AUC=0.50)" if not is_en else "Random (AUC=0.50)")
+    for m_name, (fpr, tpr) in roc_curves.items():
+        auc_v = float(tbl.loc[m_name, "ROC_AUC"])
+        ax_roc.plot(fpr, tpr, linewidth=2.2, color=palette.get(m_name, "#0f172a"), label=f"{m_name} (AUC={auc_v:.3f})")
+    ax_roc.set_xlabel("False Positive Rate (1 − Specificity)" if is_en else "Tasa de Falsos Positivos (1 − Especificidad)")
+    ax_roc.set_ylabel("True Positive Rate (Sensitivity)" if is_en else "Tasa de Verdaderos Positivos (Sensibilidad)")
+    ax_roc.set_title("(A) ROC Curve (Test Split)" if is_en else "(A) Curva ROC (Conjunto de Prueba)")
+    ax_roc.grid(alpha=0.3)
+    ax_roc.legend(loc="lower right", fontsize=8.3)
+
+    ax_pr.axhline(pos_rate, linestyle="--", color="#94a3b8", linewidth=1.2, label=(f"Baseline ({pos_rate:.3f})" if is_en else f"Prevalencia ({pos_rate:.3f})"))
+    for m_name, (rec, prec) in pr_curves.items():
+        pr_v = float(tbl.loc[m_name, "PR_AUC"])
+        ax_pr.plot(rec, prec, linewidth=2.2, color=palette.get(m_name, "#0f172a"), label=f"{m_name} (PR-AUC={pr_v:.3f})")
+    ax_pr.set_xlabel("Recall (Sensitivity)" if is_en else "Sensibilidad (Recall)")
+    ax_pr.set_ylabel("Precision (PPV)" if is_en else "Precisión (VPP)")
+    ax_pr.set_title("(B) Precision-Recall Curve (Imbalanced Target)" if is_en else "(B) Curva Precisión-Sensibilidad (Clase Desbalanceada)")
+    ax_pr.grid(alpha=0.3)
+    ax_pr.legend(loc="upper right", fontsize=8.3)
+
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_multivariate_coefficients(
+    coef_df: pd.DataFrame,
+    top_n: int = 12,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Gráfico horizontal de los Top-N coeficientes estandarizados β_j de la ecuación múltiple."""
+    is_en = lang == "en"
+    sub = coef_df.head(int(top_n)).iloc[::-1]
+    colors = ["#dc2626" if v >= 0 else "#2563eb" for v in sub["coef_std"]]
+
+    fig, ax = plt.subplots(figsize=(8.6, 5.2))
+    bars = ax.barh(sub["feature"], sub["coef_std"], color=colors, alpha=0.88, edgecolor="#1e293b", linewidth=0.5)
+    ax.axvline(0.0, color="#0f172a", linewidth=1.0)
+    span = max(0.2, float(sub["coef_std"].abs().max()))
+    for bar, or_sd in zip(bars, sub["odds_ratio_1sd"]):
+        w = bar.get_width()
+        ha = "left" if w >= 0 else "right"
+        offset = span * 0.03 if w >= 0 else -span * 0.03
+        ax.text(w + offset, bar.get_y() + bar.get_height() / 2.0, f"{w:+.3f} (OR={or_sd:.2f})", va="center", ha=ha, fontsize=8.0)
+
+    ax.set_xlim(-span * 1.42, span * 1.42)
+    ax.set_xlabel("Standardized Coefficient β_std (Red = Higher Risk, Blue = Lower Risk)" if is_en else "Coeficiente Estandarizado β_std (Rojo = Mayor Riesgo, Azul = Menor Riesgo)")
+    ax.set_title("Top Risk Factors in the Multiple Cancer Prediction Equation" if is_en else "Factores Principales de la Ecuación Múltiple de Predicción de Cáncer")
+    ax.grid(axis="x", linestyle="--", alpha=0.35)
     fig.tight_layout()
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)

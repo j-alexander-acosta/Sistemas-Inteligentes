@@ -32,13 +32,16 @@ import pandas as pd
 import streamlit as st
 
 from cervical_stats import (
+    CANCER_TARGETS,
     DEFAULT_UCI_CSV,
     RECOMMENDED_SHAP_PAIRS,
+    SCENARIO_SPECS,
     bootstrap_comparison_with_rf,
     bootstrap_comparison_with_rf_gor1,
     bootstrap_comparison_with_shap,
     bootstrap_parameters,
     compare_methods,
+    compare_with_ai_eiv,
     compare_with_rf,
     compare_with_rf_gor1,
     compare_with_shap,
@@ -48,18 +51,25 @@ from cervical_stats import (
     eta_sensitivity_with_rf_gor1,
     eta_sensitivity_with_shap,
     fit_all,
+    fit_multivariate_cancer_models,
+    generate_benchmark_sample,
     generate_comparative_analysis,
     generate_synthetic_cervical_data,
     load_paired_csv,
     load_uci_cervical_dataset,
     load_uci_pair,
+    run_monte_carlo_benchmark,
 )
 from cervical_stats.plotting import (
     plot_eta_sensitivity,
     plot_eta_sensitivity_with_shap,
     plot_global_rf_importance,
     plot_global_shap_attribution,
+    plot_monte_carlo_benchmark,
+    plot_multivariate_cancer_roc_pr,
+    plot_multivariate_coefficients,
     plot_regression_comparison,
+    plot_regression_with_ai_eiv,
     plot_regression_with_rf,
     plot_regression_with_rf_gor1,
     plot_regression_with_shap,
@@ -97,6 +107,7 @@ from si_module.storage import (
     set_exercise_completed,
     set_subtopic_completed,
 )
+from si_module.videos import RECOMMENDED_CHANNEL_URL, REGRESSION_LAB_VIDEOS
 
 # ---------------------------------------------------------------------------
 # Configuración de página y estilos visuales
@@ -556,18 +567,23 @@ def render_regression_lab() -> None:
 
     source_labels = {
         "synthetic": _t("reg_src_synth"),
+        "ai_eiv": _t("reg_src_ai_eiv"),
+        "csv": _t("reg_src_csv"),
         "uci_shap": _t("reg_src_uci_shap"),
         "uci_rf": _t("reg_src_uci_rf"),
         "uci_rf_gor1": _t("reg_src_uci_rf_gor1"),
-        "csv": _t("reg_src_csv"),
     }
     source = st.radio(
         _t("reg_source_label"),
-        ["synthetic", "uci_shap", "uci_rf", "uci_rf_gor1", "csv"],
+        ["synthetic", "ai_eiv", "csv", "uci_shap", "uci_rf", "uci_rf_gor1"],
         format_func=source_labels.__getitem__,
         horizontal=True,
         key="reg_source",
     )
+
+    if source == "ai_eiv":
+        _render_ai_eiv_mode(lang)
+        return
 
     truth: Dict[str, Any] = {}
     x_label, y_label = _t("reg_xlabel_default"), _t("reg_ylabel_default")
@@ -816,6 +832,32 @@ def render_regression_lab() -> None:
         x, y = data.x, data.y
         x_label, y_label = f"{x_col} (X)", f"{y_col} (Y)"
         st.caption(_t("reg_valid_pairs", valid=x.size, dropped=data.n_dropped))
+        if st.checkbox(_t("ai_csv_toggle"), value=True, key="csv_include_ai_eiv"):
+            eta_csv = float(
+                st.number_input(_t("reg_eta_input"), 0.01, 100.0, 1.0, 0.25, key="csv_ai_eta")
+            )
+            tbl_c, lin_c, ai_c = compare_with_ai_eiv(x, y, eta=eta_csv, cv_folds=5, seed=42)
+            m_cols = st.columns(4)
+            for col, name in zip(m_cols, ("SLR", "GOR2", "GOR1", "AI-EIV")):
+                col.metric(
+                    _t("reg_slope_metric", name=name),
+                    f"{tbl_c.loc[name, 'slope']:.4f}",
+                    f"c = {tbl_c.loc[name, 'intercept']:+.3f}",
+                    delta_color="off",
+                )
+            st.success(f"**AI-EIV ($Y = MX + C$):** `{ai_c.formula_mx_c(x_col, y_col)}`")
+            fig_c = plot_regression_with_ai_eiv(
+                x, y, lin_c, ai_c, x_label=x_label, y_label=y_label, lang=lang
+            )
+            st.pyplot(fig_c)
+            plt.close(fig_c)
+            st.dataframe(tbl_c.drop(columns=["eta"]).T.style.format("{:.4f}"), width="stretch")
+            analysis_c = generate_comparative_analysis(
+                tbl_c, eta=eta_csv, x_label=x_label, y_label=y_label, has_truth=False, lang=lang
+            )
+            st.info(analysis_c["synthesis"])
+            st.dataframe(analysis_c["summary_df"], width="stretch", hide_index=True)
+            return
 
     ce1, ce2, ce3 = st.columns([1.1, 1.4, 1.2])
     with ce1:
@@ -1004,6 +1046,39 @@ def render_regression_lab() -> None:
             c2.metric(_t("reg_rf_gor1_calc_nl"), f"{y_nl_p:+.4f}")
             c3.metric(_t("reg_rf_gor1_calc_full"), f"{y_full_p:.4f}")
             c4.metric(_t("reg_rf_gor1_calc_gor1"), f"{y_g1_p:.4f}")
+
+            alpha_regime = (
+                _t("reg_rf_gor1_regime_0")
+                if ml_fit.alpha <= 1e-9
+                else (_t("reg_rf_gor1_regime_1") if ml_fit.alpha >= 1.0 - 1e-9 else _t("reg_rf_gor1_regime_mid"))
+            )
+            linearity_note = (
+                _t("reg_rf_gor1_lin_high") if ml_fit.linear_r2_fidelity >= 0.95 else _t("reg_rf_gor1_lin_mod")
+            )
+            with st.expander(_t("reg_rf_gor1_interp_exp"), expanded=True):
+                st.markdown(
+                    _t(
+                        "reg_rf_gor1_interp_body",
+                        m=ml_fit.m,
+                        c=ml_fit.c,
+                        w_rf=1.0 - ml_fit.alpha,
+                        a=ml_fit.a,
+                        b=ml_fit.b,
+                        x_col=x_col,
+                        y_col=y_col,
+                        m_g1=ml_fit.gor1_result.slope,
+                        m_slr=fits["SLR"].slope,
+                        m_rf=rf_std_fit.effective_slope,
+                        alpha=ml_fit.alpha,
+                        alpha_regime=alpha_regime,
+                        fid_pct=ml_fit.linear_r2_fidelity * 100.0,
+                        fid=ml_fit.linear_r2_fidelity,
+                        lin_rmse=ml_fit.linear_rmse_vs_full,
+                        linearity_note=linearity_note,
+                        cv_rfg1=table.loc["RF-GOR1", "CV_RMSE"],
+                        cv_rf=table.loc["RF", "CV_RMSE"],
+                    )
+                )
     elif active_ml is not None and ml_fit is not None:
         m1, m2, m3, m4 = st.columns(4)
         for col, name in zip((m1, m2, m3), ("SLR", "GOR2", "GOR1")):
@@ -1205,6 +1280,364 @@ def render_regression_lab() -> None:
             with st.spinner(_t("reg_boot_spin")):
                 boot = bootstrap_parameters(x, y, eta=eta, n_boot=n_boot, seed=0)
         st.dataframe(boot.style.format("{:.4f}"), width="stretch")
+
+    with st.expander(_t("reg_videos_exp"), expanded=False):
+        v_cols = st.columns(len(REGRESSION_LAB_VIDEOS))
+        for col, v in zip(v_cols, REGRESSION_LAB_VIDEOS):
+            with col:
+                with st.container(border=True):
+                    st.markdown(f"**{v.title}**")
+                    st.caption(
+                        f"{_t('topic_video_channel', channel=v.channel)} · "
+                        f"{_t('topic_video_duration', duration=v.duration)}"
+                    )
+                    st.video(v.url)
+                    st.caption(v.summary)
+                    st.markdown(f"[{_t('topic_video_open_yt')}]({v.url})")
+        st.caption(f"[{_t('topic_video_farall_link')}]({RECOMMENDED_CHANNEL_URL})")
+
+
+def _render_ai_eiv_mode(lang: str) -> None:
+    """Modo dedicado al 4.º método independiente basado en IA: AI-EIV (Y = M_IA·X + C_IA)."""
+    is_en = lang == "en"
+    with st.expander(_t("ai_math_exp"), expanded=True):
+        st.markdown(_t("ai_math_intro"))
+        st.markdown(_t("ai_math_steps"))
+        st.latex(
+            r"d_i(M, C) = \frac{Y_i - (M X_i + C)}{\sqrt{\hat{\eta}_{\mathrm{IA}} + M^2}}, \qquad "
+            r"\rho_c(d) = \frac{c^2}{2}\ln\!\left(1 + \frac{d^2}{c^2}\right)"
+        )
+        st.latex(
+            r"(M_{\mathrm{IA}}, C_{\mathrm{IA}}) = \arg\min_{M, C}\; \frac{1}{n}\sum_{i=1}^{n}\rho_c\!\bigl(d_i(M, C)\bigr)"
+            r" + \gamma\,\frac{1}{n}\sum_{i=1}^{n}\rho_c\!\bigl(Y_i - MX_i - C\bigr) \;\Longrightarrow\; Y = M_{\mathrm{IA}} X + C_{\mathrm{IA}}"
+        )
+
+    sc_keys = list(SCENARIO_SPECS.keys())
+    sc_labels = {k: SCENARIO_SPECS[k]["name_en" if is_en else "name_es"] for k in sc_keys}
+    sc_col, opt_col = st.columns([1.3, 1.2])
+    sc_key = sc_col.selectbox(
+        _t("ai_scenario_label"), sc_keys, index=2, format_func=sc_labels.__getitem__, key="ai_sc_key"
+    )
+    opt_labels = {"de_hybrid": _t("ai_opt_de"), "neural_adam": _t("ai_opt_adam")}
+    opt_key = opt_col.selectbox(
+        _t("ai_optimizer_label"), ["de_hybrid", "neural_adam"], format_func=opt_labels.__getitem__, key="ai_opt_key"
+    )
+    spec = SCENARIO_SPECS[sc_key]
+    st.caption(spec["description_en" if is_en else "description_es"])
+
+    p1, p2, p3, p4 = st.columns(4)
+    n_obs = p1.slider(_t("reg_n"), 40, 300, int(spec["n"]), 10, key=f"ai_n_{sc_key}")
+    out_pct = p2.slider(
+        _t("ai_outlier_slider"), 0.0, 20.0, float(spec["outlier_frac"] * 100.0), 1.0, key=f"ai_out_{sc_key}"
+    )
+    eta_assumed = float(
+        p3.number_input(_t("reg_eta_input"), 0.05, 50.0, float(spec["assumed_eta"]), 0.25, key=f"ai_eta_{sc_key}")
+    )
+    ai_seed = int(p4.number_input(_t("reg_seed"), 0, 10_000, 42, 1, key="ai_seed"))
+
+    sample = generate_benchmark_sample(
+        sc_key, seed=ai_seed, n_override=n_obs, outlier_frac_override=out_pct / 100.0
+    )
+    x_obs, y_obs = sample["x"], sample["y"]
+    x_true = sample["x_true"]
+    m_true, c_true = sample["true_slope"], sample["true_intercept"]
+
+    tbl, lin_fits, ai_fit = compare_with_ai_eiv(
+        x_obs,
+        y_obs,
+        eta=eta_assumed,
+        cv_folds=5,
+        seed=ai_seed,
+        true_slope=m_true,
+        true_intercept=c_true,
+        x_true=x_true,
+        ai_params={"optimizer": opt_key, "auto_tune": True},
+    )
+
+    k1, k2, k3, k4 = st.columns(4)
+    for col, name in zip((k1, k2, k3, k4), ("SLR", "GOR2", "GOR1", "AI-EIV")):
+        col.metric(
+            _t("reg_slope_metric", name=name),
+            f"{tbl.loc[name, 'slope']:.4f}",
+            _t("reg_bias_delta", val=tbl.loc[name, "slope_bias"]),
+            delta_color="off",
+        )
+
+    best_true = str(tbl["RMSE_true_line"].idxmin())
+    with st.container(border=True):
+        st.markdown(_t("ai_eq_box_title"))
+        eq_lines = [
+            f"- **Verdadera (objetivo):** `Y = {m_true:.4f}·X {c_true:+.4f}` (`η real = {sample['true_eta']:.2f}`, `η asumido por GOR1/GOR2 = {eta_assumed:.2f}`)"
+            if not is_en
+            else f"- **Ground truth:** `Y = {m_true:.4f}·X {c_true:+.4f}` (`true η = {sample['true_eta']:.2f}`, `assumed η = {eta_assumed:.2f}`)"
+        ]
+        for name in ("SLR", "GOR2", "GOR1", "AI-EIV"):
+            marker = " 🏆" if name == best_true else ""
+            eq_lines.append(
+                f"- **{name}{marker}:** `Y = {tbl.loc[name, 'slope']:.4f}·X {tbl.loc[name, 'intercept']:+.4f}` "
+                f"· `RMSE_true_line = {tbl.loc[name, 'RMSE_true_line']:.4f}` · `|ΔM| = {abs(tbl.loc[name, 'slope_bias']):.4f}` · `CV_RMSE = {tbl.loc[name, 'CV_RMSE']:.4f}`"
+            )
+        st.markdown("\n".join(eq_lines))
+        st.caption(
+            f"Hiperparámetros aprendidos internamente por AI-EIV (sin usar GOR1/GOR2/SLR): "
+            f"`η_IA = {ai_fit.learned_eta:.3f}`, `c_Cauchy = {ai_fit.learned_delta:.3f}`, `γ = {ai_fit.learned_gamma:.2f}`."
+            if not is_en
+            else f"Internally learned AI-EIV hyperparameters (independent of GOR1/GOR2/SLR): "
+            f"`η_AI = {ai_fit.learned_eta:.3f}`, `c_Cauchy = {ai_fit.learned_delta:.3f}`, `γ = {ai_fit.learned_gamma:.2f}`."
+        )
+
+    fig_ai = plot_regression_with_ai_eiv(
+        x_obs,
+        y_obs,
+        lin_fits,
+        ai_fit,
+        true_slope=m_true,
+        true_intercept=c_true,
+        outlier_mask=sample["outlier_mask"],
+        x_label=_t("reg_xlabel_default"),
+        y_label=_t("reg_ylabel_default"),
+        lang=lang,
+    )
+    st.pyplot(fig_ai)
+    png_ai = _fig_to_png_bytes(fig_ai)
+    plt.close(fig_ai)
+
+    st.markdown(_t("reg_table_header", eta=eta_assumed))
+    st.dataframe(tbl.drop(columns=["eta"]).T.style.format("{:.4f}"), width="stretch")
+
+    d1, d2, d3 = st.columns(3)
+    d1.download_button(
+        _t("reg_dl_csv"), tbl.to_csv(float_format="%.4f").encode("utf-8"),
+        file_name=f"ai_eiv_vs_gor_{sc_key}.csv", mime="text/csv", key="ai_dl_csv",
+    )
+    d2.download_button(
+        _t("reg_dl_tex"),
+        tbl.to_latex(float_format=lambda v: f"{v:.4f}", caption=f"SLR, GOR2, GOR1 vs AI-EIV ({sc_key})").encode("utf-8"),
+        file_name=f"ai_eiv_vs_gor_{sc_key}.tex", mime="text/x-tex", key="ai_dl_tex",
+    )
+    d3.download_button(
+        _t("reg_dl_png"), png_ai, file_name=f"ai_eiv_vs_gor_{sc_key}.png", mime="image/png", key="ai_dl_png"
+    )
+
+    # Análisis comparativo dinámico de los 4 modelos Y = MX + C
+    analysis = generate_comparative_analysis(
+        tbl, eta=eta_assumed, x_label="X", y_label="Y", has_truth=True, lang=lang
+    )
+    st.markdown(_t("reg_analysis_header"))
+    st.info(analysis["synthesis"])
+    st.dataframe(analysis["summary_df"], width="stretch", hide_index=True)
+
+    # Benchmark Monte Carlo multi-escenario para prueba estadística de superioridad
+    st.markdown("---")
+    st.markdown(_t("ai_mc_header"))
+    mc1, mc2 = st.columns([1.2, 1.5])
+    n_reps = mc1.slider(_t("ai_mc_reps"), 10, 50, 20, 5, key="ai_mc_reps")
+    run_mc = mc2.button(_t("ai_mc_btn"), type="primary", key="ai_mc_run_btn")
+
+    if run_mc or "ai_mc_cache" in st.session_state:
+        if run_mc:
+            with st.spinner(_t("ai_mc_spin")):
+                s_df, w_df = run_monte_carlo_benchmark(
+                    n_replicates=n_reps, optimizer=opt_key, seed=ai_seed
+                )
+            st.session_state["ai_mc_cache"] = (s_df, w_df)
+        s_df, w_df = st.session_state["ai_mc_cache"]
+
+        global_avg = (
+            s_df.groupby("method")[["RMSE_true_line_mean", "abs_slope_err_mean", "MAE_mean"]]
+            .mean()
+            .loc[["SLR", "GOR2", "GOR1", "AI-EIV"]]
+        )
+        g1, g2, g3, g4 = st.columns(4)
+        for col, m_n in zip((g1, g2, g3, g4), ("SLR", "GOR2", "GOR1", "AI-EIV")):
+            col.metric(
+                f"RMSE_true global ({m_n})",
+                f"{global_avg.loc[m_n, 'RMSE_true_line_mean']:.3f}",
+                f"|ΔM|={global_avg.loc[m_n, 'abs_slope_err_mean']:.4f}",
+                delta_color="off",
+            )
+
+        fig_mc = plot_monte_carlo_benchmark(s_df, w_df, scenario_labels=sc_labels, lang=lang)
+        st.pyplot(fig_mc)
+        png_mc = _fig_to_png_bytes(fig_mc)
+        plt.close(fig_mc)
+
+        st.markdown(_t("ai_mc_wins_title"))
+        win_disp = w_df.copy()
+        win_disp.index = [sc_labels.get(idx, idx) for idx in win_disp.index]
+        st.dataframe(
+            win_disp.style.format(
+                {
+                    "n_replicates": "{:.0f}",
+                    "win_vs_SLR_pct": "{:.1f}%",
+                    "p_vs_SLR": "{:.2e}",
+                    "win_vs_GOR2_pct": "{:.1f}%",
+                    "p_vs_GOR2": "{:.2e}",
+                    "win_vs_GOR1_pct": "{:.1f}%",
+                    "p_vs_GOR1": "{:.2e}",
+                    "win_all_three_pct": "{:.1f}%",
+                }
+            ),
+            width="stretch",
+        )
+        b1, b2 = st.columns(2)
+        b1.download_button(
+            "⬇️ Benchmark CSV", s_df.to_csv(index=False, float_format="%.4f").encode("utf-8"),
+            file_name="monte_carlo_ai_eiv_benchmark.csv", mime="text/csv", key="ai_mc_dl_csv",
+        )
+        b2.download_button(
+            "⬇️ Benchmark PNG (300 DPI)", png_mc,
+            file_name="monte_carlo_ai_eiv_benchmark.png", mime="image/png", key="ai_mc_dl_png",
+        )
+
+
+def render_multivariate_cancer_lab() -> None:
+    """Módulo B: Ecuación múltiple de predicción de cáncer sobre todas las variables del dataset UCI."""
+    lang = _lang()
+    is_en = lang == "en"
+    st.subheader(_t("multi_title"))
+    st.caption(_t("multi_caption"))
+
+    if not DEFAULT_UCI_CSV.exists():
+        st.error(_t("reg_uci_missing_err", path=DEFAULT_UCI_CSV))
+        return
+
+    c1, c2, c3, c4 = st.columns([1.2, 1.1, 1.1, 1.0])
+    target_col = c1.selectbox(_t("multi_target"), list(CANCER_TARGETS), index=0, key="multi_target")
+    l2_reg = c2.slider(_t("multi_l2"), 0.5, 100.0, 40.0, 0.5, key="multi_l2")
+    threshold = c3.slider(_t("multi_thresh"), 0.05, 0.85, 0.50, 0.05, key="multi_thresh")
+    seed = int(c4.number_input(_t("reg_seed"), 0, 10_000, 42, 1, key="multi_seed"))
+
+    o1, o2, o3 = st.columns([1.4, 1.4, 1.0])
+    drop_miss = o1.checkbox(_t("multi_drop_miss"), value=True, key="multi_drop_miss")
+    balanced = o2.checkbox(_t("multi_balanced"), value=True, key="multi_balanced")
+    cv_folds = o3.slider(_t("reg_p_cv"), 3, 10, 5, 1, key="multi_cv")
+
+    df_uci = _cached_uci_dataset(3)
+    report = fit_multivariate_cancer_models(
+        df_uci,
+        target_col=target_col,
+        drop_high_missing=drop_miss,
+        l2_reg=l2_reg,
+        class_balanced=balanced,
+        cv_folds=cv_folds,
+        threshold=threshold,
+        seed=seed,
+    )
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Pacientes (n)" if not is_en else "Patients (n)", f"{report.n_total}")
+    k2.metric("Variables predictoras (p)" if not is_en else "Predictors (p)", f"{report.n_features}")
+    k3.metric("Prevalencia positivos" if not is_en else "Positive rate", f"{report.positive_rate * 100:.2f}%")
+    k4.metric(
+        "CV ROC-AUC (Ecuación Múltiple)" if not is_en else "CV ROC-AUC (Multiple Eq.)",
+        f"{report.metrics_table.loc['Ecuación Múltiple (L2)', 'CV_ROC_AUC']:.4f}",
+    )
+
+    st.markdown(_t("multi_eq_header"))
+    st.latex(
+        r"P(Y = 1 \mid \mathbf{X}) = \frac{1}{1 + \exp\!\bigl(-(\beta_0 + \beta_1 X_1 + \beta_2 X_2 + \dots + \beta_p X_p)\bigr)}"
+    )
+    eq_c1, eq_c2 = st.columns([1.4, 1.0])
+    top_k = eq_c1.slider(_t("multi_eq_topk"), 4, min(15, report.n_features), min(8, report.n_features), 1, key="multi_topk")
+    use_std = eq_c2.checkbox(_t("multi_eq_std_chk"), value=False, key="multi_std_chk")
+    st.success(f"`{report.equation.format_equation(top_k=top_k, standardized=use_std)}`")
+    with st.expander(_t("multi_eq_full_exp"), expanded=False):
+        st.code(report.equation.format_equation(top_k=None, standardized=use_std), language="text")
+
+    st.markdown(_t("multi_comp_header"))
+    st.dataframe(report.metrics_table.style.format("{:.4f}"), width="stretch")
+
+    fig_roc = plot_multivariate_cancer_roc_pr(report, lang=lang)
+    st.pyplot(fig_roc)
+    png_roc = _fig_to_png_bytes(fig_roc)
+    plt.close(fig_roc)
+
+    st.markdown(_t("multi_coef_header"))
+    cf1, cf2 = st.columns([1.25, 1.0])
+    with cf1:
+        fig_coef = plot_multivariate_coefficients(report.coefficients_df, top_n=12, lang=lang)
+        st.pyplot(fig_coef)
+        png_coef = _fig_to_png_bytes(fig_coef)
+        plt.close(fig_coef)
+    with cf2:
+        st.dataframe(
+            report.coefficients_df.style.format(
+                {
+                    "coef_orig": "{:+.4f}",
+                    "coef_std": "{:+.4f}",
+                    "odds_ratio_unit": "{:.3f}",
+                    "odds_ratio_1sd": "{:.3f}",
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+
+    dm1, dm2, dm3 = st.columns(3)
+    dm1.download_button(
+        "⬇️ Coeficientes CSV",
+        report.coefficients_df.to_csv(index=False, float_format="%.4f").encode("utf-8"),
+        file_name=f"multiple_equation_{target_col}.csv",
+        mime="text/csv",
+        key="multi_dl_csv",
+    )
+    dm2.download_button(
+        "⬇️ Tabla Comparativa LaTeX",
+        report.metrics_table.to_latex(float_format=lambda v: f"{v:.4f}", caption=f"Predicción multivariable de {target_col}").encode("utf-8"),
+        file_name=f"multivariate_comparison_{target_col}.tex",
+        mime="text/x-tex",
+        key="multi_dl_tex",
+    )
+    dm3.download_button(
+        "⬇️ ROC / PR PNG (300 DPI)",
+        png_roc,
+        file_name=f"multivariate_roc_pr_{target_col}.png",
+        mime="image/png",
+        key="multi_dl_png",
+    )
+
+    # Calculadora clínica multivariable
+    st.markdown(_t("multi_calc_header"))
+    with st.container(border=True):
+        top_feats = list(report.coefficients_df["feature"].head(6))
+        patient_vals = dict(report.medians_map)
+        in_cols = st.columns(3)
+        for idx, feat in enumerate(top_feats):
+            default_v = float(report.medians_map.get(feat, 0.0))
+            col_vals = pd.to_numeric(df_uci[feat], errors="coerce").dropna()
+            min_v = float(col_vals.min()) if len(col_vals) else 0.0
+            max_v = float(col_vals.max()) if len(col_vals) else 100.0
+            is_bin = len(col_vals.unique()) <= 2 and min_v >= 0.0 and max_v <= 1.0
+            with in_cols[idx % 3]:
+                if is_bin:
+                    patient_vals[feat] = float(
+                        st.selectbox(feat, [0, 1], index=int(round(default_v)), key=f"mcalc_{target_col}_{feat}")
+                    )
+                else:
+                    patient_vals[feat] = float(
+                        st.number_input(
+                            feat,
+                            min_value=min_v,
+                            max_value=max_v,
+                            value=default_v,
+                            step=1.0,
+                            key=f"mcalc_{target_col}_{feat}",
+                        )
+                    )
+        pred_res = report.equation.predict_single(patient_vals)
+        r1, r2, r3 = st.columns(3)
+        r1.metric(_t("multi_calc_prob"), f"{pred_res['probability'] * 100:.2f}%")
+        r2.metric(_t("multi_calc_logit"), f"{pred_res['logit']:+.4f}")
+        is_pos = pred_res["probability"] >= threshold
+        r3.metric(_t("multi_calc_class"), _t("multi_calc_pos") if is_pos else _t("multi_calc_neg"))
+        st.dataframe(
+            pred_res["contributions"].head(8).style.format(
+                {"value": "{:.2f}", "coef_orig": "{:+.4f}", "contribution_logit": "{:+.4f}"}
+            ),
+            hide_index=True,
+            width="stretch",
+        )
 
 
 def render_simulator_by_id(simulator_id: str) -> None:
@@ -1528,6 +1961,25 @@ def render_subtopic_view(progress: Dict[str, Any]) -> None:
                 unsafe_allow_html=True,
             )
 
+        if subtopic.video is not None:
+            st.markdown(_t("topic_video_header"))
+            with st.container(border=True):
+                v_left, v_right = st.columns([1.65, 1.0])
+                with v_left:
+                    st.video(subtopic.video.url)
+                with v_right:
+                    if subtopic.video.from_recommended_channel:
+                        st.success(_t("topic_video_farall_badge"))
+                    st.markdown(f"#### {subtopic.video.title}")
+                    st.caption(
+                        f"{_t('topic_video_channel', channel=subtopic.video.channel)} · "
+                        f"{_t('topic_video_duration', duration=subtopic.video.duration)}"
+                    )
+                    if subtopic.video.summary:
+                        st.markdown(subtopic.video.summary)
+                    st.markdown(f"[{_t('topic_video_open_yt')}]({subtopic.video.url})")
+                    st.caption(f"[{_t('topic_video_farall_link')}]({RECOMMENDED_CHANNEL_URL})")
+
     # --- TAB OPCIONAL: SIMULADOR ---
     if subtopic.simulator_id:
         with tabs[tab_idx]:
@@ -1629,13 +2081,14 @@ def render_labs_hub() -> None:
     st.title(_t("labs_title"))
     st.caption(_t("labs_caption"))
 
-    t1, t2, t3, t4, t5 = st.tabs(
+    t1, t2, t3, t4, t5, t6 = st.tabs(
         [
             _t("lab_tab_search"),
             _t("lab_tab_meta"),
             _t("lab_tab_bayes"),
             _t("lab_tab_fuzzy"),
             _t("lab_tab_reg"),
+            _t("lab_tab_multi"),
         ]
     )
     with t1:
@@ -1648,6 +2101,8 @@ def render_labs_hub() -> None:
         render_fuzzy_simulator()
     with t5:
         render_regression_lab()
+    with t6:
+        render_multivariate_cancer_lab()
 
 
 # ---------------------------------------------------------------------------

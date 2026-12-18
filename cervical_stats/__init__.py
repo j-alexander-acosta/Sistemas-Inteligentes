@@ -4,6 +4,16 @@ Compara SLR, GOR2 (Deming) y GOR1 (Das et al., 2018) sobre pares de variables
 continuas medidas con error en ambos ejes.
 """
 
+from cervical_stats.ai_eiv import (
+    AI_EIV_METHODS,
+    SCENARIO_SPECS,
+    AIEIVResult,
+    compare_with_ai_eiv,
+    cross_validate_with_ai_eiv,
+    fit_ai_eiv,
+    generate_benchmark_sample,
+    run_monte_carlo_benchmark,
+)
 from cervical_stats.data_io import PairedData, load_paired_csv
 from cervical_stats.metrics import (
     bootstrap_parameters,
@@ -11,6 +21,14 @@ from cervical_stats.metrics import (
     eta_sensitivity,
     export_table,
     regression_metrics,
+)
+from cervical_stats.multivariate_cancer import (
+    CANCER_TARGETS,
+    DIAGNOSTIC_COLS,
+    HIGH_MISSING_COLS,
+    MultipleLogisticEquation,
+    MultivariateCancerReport,
+    fit_multivariate_cancer_models,
 )
 from cervical_stats.orthogonal_regression import (
     METHODS,
@@ -55,10 +73,17 @@ from cervical_stats.shap_comparison import (
 from cervical_stats.synthetic_data import generate_synthetic_cervical_data, save_synthetic_csv
 
 __all__ = [
+    "AIEIVResult",
+    "AI_EIV_METHODS",
     "ALL_COMPARED_METHODS",
+    "CANCER_TARGETS",
     "DEFAULT_UCI_CSV",
+    "DIAGNOSTIC_COLS",
     "GlobalSHAPReport",
+    "HIGH_MISSING_COLS",
     "METHODS",
+    "MultipleLogisticEquation",
+    "MultivariateCancerReport",
     "OrthogonalRegressionComparator",
     "PairedData",
     "RECOMMENDED_SHAP_PAIRS",
@@ -67,6 +92,7 @@ __all__ = [
     "RF_COMPARED_METHODS",
     "RF_GOR1_COMPARED_METHODS",
     "RegressionResult",
+    "SCENARIO_SPECS",
     "SHAPRegressorResult",
     "SHAP_COMPARED_METHODS",
     "SHAP_TOP5_FEATURES",
@@ -75,22 +101,27 @@ __all__ = [
     "bootstrap_comparison_with_shap",
     "bootstrap_parameters",
     "compare_methods",
+    "compare_with_ai_eiv",
     "compare_with_rf",
     "compare_with_rf_gor1",
     "compare_with_shap",
     "compute_global_shap_ranking",
+    "cross_validate_with_ai_eiv",
     "eta_sensitivity",
     "eta_sensitivity_with_rf",
     "eta_sensitivity_with_rf_gor1",
     "eta_sensitivity_with_shap",
     "export_table",
+    "fit_ai_eiv",
     "fit_all",
     "fit_gor1",
     "fit_gor2",
+    "fit_multivariate_cancer_models",
     "fit_rf_gor1",
     "fit_rf_regressor",
     "fit_shap_regressor",
     "fit_slr",
+    "generate_benchmark_sample",
     "generate_comparative_analysis",
     "generate_synthetic_cervical_data",
     "gor1_projection",
@@ -99,5 +130,6 @@ __all__ = [
     "load_uci_cervical_dataset",
     "load_uci_pair",
     "regression_metrics",
+    "run_monte_carlo_benchmark",
     "save_synthetic_csv",
 ]

@@ -46,6 +46,18 @@ class Question:
 
 
 @dataclass(frozen=True)
+class VideoResource:
+    """Video educativo de YouTube asociado a un subtema o laboratorio."""
+
+    title: str
+    channel: str
+    url: str
+    duration: str = ""
+    summary: str = ""
+    from_recommended_channel: bool = False
+
+
+@dataclass(frozen=True)
 class Subtopic:
     """Subtema completo de una unidad temática del programa."""
 
@@ -62,6 +74,7 @@ class Subtopic:
     proposed_exercises: List[ProposedExercise] = field(default_factory=list)
     questions: List[Question] = field(default_factory=list)
     simulator_id: Optional[str] = None
+    video: Optional[VideoResource] = None
 
 
 @dataclass(frozen=True)

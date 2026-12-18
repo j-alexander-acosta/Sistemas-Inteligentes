@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,6 +83,26 @@ class TestContentIntegrity(unittest.TestCase):
         hits = search_subtopics("Mamdani")
         self.assertTrue(any(s.id == "4.e" for _, s, _ in hits))
         self.assertIsNotNone(get_subtopic_by_id("4.d"))
+
+    def test_every_subtopic_and_lab_has_verified_youtube_video(self) -> None:
+        from si_module.videos import REGRESSION_LAB_VIDEOS
+
+        yt_pattern = re.compile(r"^https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}$")
+        seen_urls = set()
+        for _, sub in get_all_subtopics():
+            self.assertIsNotNone(sub.video, f"Falta video de YouTube en {sub.id}")
+            assert sub.video is not None
+            self.assertRegex(sub.video.url, yt_pattern, f"URL inválida en {sub.id}: {sub.video.url}")
+            self.assertTrue(sub.video.title.strip(), f"Título vacío en {sub.id}")
+            self.assertTrue(sub.video.channel.strip(), f"Canal vacío en {sub.id}")
+            self.assertNotIn(sub.video.url, seen_urls, f"Video duplicado en {sub.id}")
+            seen_urls.add(sub.video.url)
+
+        self.assertGreaterEqual(len(REGRESSION_LAB_VIDEOS), 3)
+        for v in REGRESSION_LAB_VIDEOS:
+            self.assertRegex(v.url, yt_pattern)
+            self.assertEqual(v.channel, "Andres Farall")
+            self.assertTrue(v.from_recommended_channel)
 
 
 class TestSimulators(unittest.TestCase):

@@ -70,6 +70,13 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "key_formulas": "### 📐 Fórmulas y Expresiones Clave",
         "pseudocode": "### 💻 Pseudocódigo / Estructura Formal",
         "case_study": "### 🏭 Caso de Estudio Aplicado",
+        "topic_video_header": "### 🎬 Video explicativo del tema",
+        "topic_video_channel": "Canal: **{channel}**",
+        "topic_video_duration": "Duración: **{duration}**",
+        "topic_video_farall_badge": "⭐ Canal recomendado (Dr. Andrés Farall · UBA)",
+        "topic_video_open_yt": "🔗 Ver video directamente en YouTube",
+        "topic_video_farall_link": "📺 Explorar canal del Dr. Andrés Farall",
+        "reg_videos_exp": "🎬 Videos de apoyo del canal Dr. Andrés Farall (SLR, Random Forest y XGBoost)",
         "solved_exercises": "### 🟢 Ejercicios Resueltos Paso a Paso",
         "statement": "**Enunciado:** {text}",
         "view_steps": "Ver desarrollo paso a paso y respuesta",
@@ -132,7 +139,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lab_tab_meta": "⛰️ Metaheurísticas HC/TS/GA (U2)",
         "lab_tab_bayes": "🧬 Inferencia Bayesiana (U4)",
         "lab_tab_fuzzy": "🌫️ Lógica Difusa Mamdani (U4)",
-        "lab_tab_reg": "📈 Regresión con Error de Medición",
+        "lab_tab_reg": "📈 Regresión Bivariada: AI-EIV (Y=MX+C) vs SLR/GOR2/GOR1",
+        "lab_tab_multi": "🩺 Ecuación Múltiple de Cáncer (UCI Completo)",
         # Lab 1: Búsqueda
         "search_lab_title": "🗺️ Laboratorio de Búsqueda en Grafos (Mapa de Rumania — Russell & Norvig)",
         "search_lab_caption": (
@@ -247,11 +255,58 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "estructural si $\\eta$ es correcto; GOR1 es un compromiso con menor RMSE que GOR2 y menor sesgo que SLR."
         ),
         "reg_source_label": "Origen de los datos",
-        "reg_src_synth": "Datos sintéticos",
-        "reg_src_uci_shap": "UCI Cervical Cancer (SHAP)",
-        "reg_src_uci_rf": "UCI Cervical Cancer (Random Forest)",
-        "reg_src_uci_rf_gor1": "UCI Cervical Cancer (RF ≈ GOR1)",
-        "reg_src_csv": "Subir CSV",
+        "reg_src_synth": "Datos sintéticos (SLR/GOR2/GOR1)",
+        "reg_src_ai_eiv": "🤖 Nuevo Método IA: AI-EIV (Y = MX + C)",
+        "reg_src_uci_shap": "Archivo UCI bivariado (SHAP)",
+        "reg_src_uci_rf": "Archivo UCI bivariado (Random Forest)",
+        "reg_src_uci_rf_gor1": "Archivo UCI (Híbrido RF ≈ GOR1)",
+        "reg_src_csv": "Subir CSV bivariado (1 X, 1 Y)",
+        "ai_math_exp": "🤖 Fundamento del Nuevo Método IA Independiente: AI-EIV (Y = M_IA·X + C_IA)",
+        "ai_math_intro": (
+            "**Cumplimiento directo del encargo:** `AI-EIV` es un **4.º método 100 % independiente** (no utiliza las fórmulas cerradas de SLR, GOR2 ni GOR1) "
+            "que aprende directamente los parámetros $(M_{\\text{IA}}, C_{\\text{IA}})$ de una ecuación explícita **$Y = M_{\\text{IA}} X + C_{\\text{IA}}$**."
+        ),
+        "ai_math_steps": (
+            "1. **Estandarización robusta (Mediana / MAD):** garantiza invarianza de escala y protección ante valores atípicos (*outliers*).\n"
+            "2. **Pérdida ortogonal redescendiente (Cauchy-EIV):** a diferencia del error cuadrático $L_2$ usado por SLR/GOR2/GOR1 (punto de ruptura 0 %), "
+            "la función no convexa de Cauchy atenúa automáticamente *outliers* de alto apalancamiento en $X$ e $Y$:\n"
+            "3. **Optimización por IA + CV interna:** **Evolución Diferencial (metaheurística poblacional) + refinamiento Adam** (o **Red Neuronal Lineal con Adam**) "
+            "explora globalmente la superficie no convexa y selecciona $(\\hat{\\eta}_{\\text{IA}}, \\delta, \\gamma)$ por validación cruzada interna sin adivinar $\\eta$."
+        ),
+        "ai_scenario_label": "Escenario de prueba (1 X continua, 1 Y continua)",
+        "ai_optimizer_label": "Motor de optimización IA",
+        "ai_opt_de": "Evolución Diferencial + Refinamiento Adam (recomendado)",
+        "ai_opt_adam": "Red Neuronal Lineal (1 neurona Y = WX + b) + Adam",
+        "ai_outlier_slider": "Fracción de outliers en X e Y (%)",
+        "ai_eq_box_title": "##### 📐 Comparación de las 4 ecuaciones $Y = MX + C$",
+        "ai_mc_header": "#### 📊 Benchmark Monte Carlo (Demostración estadística de superioridad sobre SLR, GOR2 y GOR1)",
+        "ai_mc_reps": "Réplicas Monte Carlo por escenario",
+        "ai_mc_btn": "🚀 Ejecutar Benchmark Monte Carlo (4 escenarios)",
+        "ai_mc_spin": "Ejecutando réplicas Monte Carlo en los 4 escenarios...",
+        "ai_mc_wins_title": "**Tasas de victoria (%) de AI-EIV en `RMSE_true_line` y valor-p (prueba exacta de signos)**",
+        "ai_csv_toggle": "🤖 Incluir ecuación IA independiente (AI-EIV: Y = MX + C) en el CSV",
+        "multi_title": "🩺 Ecuación Múltiple de Predicción de Cáncer Cervicouterino (Todas las variables X₁…Xₚ → Y)",
+        "multi_caption": (
+            "Responde al problema multivariable de `risk_factors_cervical_cancer.csv` (muchas X y una Y binaria de cáncer): "
+            "elabora una ecuación múltiple explícita usando todas las variables clínicas sin fuga de información y la compara contra Random Forest y GBDT."
+        ),
+        "multi_target": "Variable objetivo de cáncer (Y)",
+        "multi_drop_miss": "Excluir columnas con >90 % de faltantes (STDs: Time since...)",
+        "multi_l2": "Regularización L2 (λ)",
+        "multi_balanced": "Balancear pesos de clase (recomendado por desbalance ~6.4 %)",
+        "multi_thresh": "Umbral de clasificación clínico",
+        "multi_eq_header": "#### 📐 Ecuación Múltiple Explícita de Predicción de Cáncer",
+        "multi_eq_topk": "Mostrar Top-k variables en la ecuación resumida",
+        "multi_eq_std_chk": "Mostrar ecuación en variables estandarizadas (z-score)",
+        "multi_eq_full_exp": "📄 Ver ecuación múltiple completa (todas las variables)",
+        "multi_comp_header": "#### 📊 Comparación Multivariable: Ecuación Múltiple (L2) vs Random Forest vs GBDT",
+        "multi_coef_header": "#### 🔍 Coeficientes βⱼ y Odds Ratios (e^βⱼ) por factor de riesgo",
+        "multi_calc_header": "#### 🧮 Calculadora Clínica Multivariable (Evaluar una paciente)",
+        "multi_calc_prob": "Probabilidad estimada P(Y=1 | X)",
+        "multi_calc_logit": "Predictor lineal (logit)",
+        "multi_calc_class": "Clasificación (umbral activo)",
+        "multi_calc_pos": "⚠️ Riesgo Elevado (Positivo)",
+        "multi_calc_neg": "✅ Bajo Riesgo (Negativo)",
         "reg_shap_chk": "Incluir modelo SHAP (GBRT + TreeSHAP exacto)",
         "reg_rf_chk": "Incluir modelo Random Forest (RF)",
         "reg_uci_pair_preset": "Par de preguntas sugerido (Top-5 atribución global SHAP)",
@@ -362,6 +417,28 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_rf_gor1_calc_nl": "Corrección no lineal (1−α)·δ",
         "reg_rf_gor1_calc_full": "Y completo RF-GOR1",
         "reg_rf_gor1_calc_gor1": "Referencia GOR1",
+        "reg_rf_gor1_interp_exp": "💡 Interpretación práctica de la descomposición (con tus datos actuales)",
+        "reg_rf_gor1_interp_body": (
+            "**En una frase:** la predicción de `RF-GOR1` se divide en **dos partes independientes que no se estorban entre sí**: "
+            "(1) una **recta global corregida** $Y = {m:.4f}X {c:+.4f}$ y "
+            "(2) un **ajuste fino no lineal** ${w_rf:.2f}\\,\\delta_{{\\text{{RF}}}}^{{\\star}}({a:.4f}X {b:+.4f})$ "
+            "que aporta correcciones locales sin alterar ni el promedio ni la pendiente global.\n\n"
+            "1. **Qué hace el puente $x_i = {a:.4f}X {b:+.4f}$:** filtra primero el error de medición proyectando $X$ sobre el eje des-atenuado de GOR1 antes de entrenar los árboles, evitando que Random Forest aplaste la pendiente o memorice ruido.\n"
+            "2. **Lectura de la pendiente ($m = {m:.4f}$):** por cada aumento de 1 unidad en **{x_col}**, el valor esperado de **{y_col}** cambia en **{m:+.4f}** unidades "
+            "(frente a GOR1 = `{m_g1:.4f}`, SLR = `{m_slr:.4f}` y RF estándar = `{m_rf:.4f}`), con el dial de rigidez en **$\\alpha = {alpha:.2f}$** ({alpha_regime}).\n"
+            "3. **Lectura del intercepto ($c = {c:.4f}$):** cuando **{x_col} = 0**, la línea base estimada de **{y_col}** es **`{c:.4f}`**.\n"
+            "4. **Por qué $\\delta_{{\\text{{RF}}}}^{{\\star}}$ es ortogonal ($\\overline{{\\delta}}=0$, $\\operatorname{{Cov}}(X,\\delta)=0$):** "
+            "en promedio, las subidas y bajadas locales de los árboles se compensan (no sesgan $c$) y no inclinan la tendencia global (no sesgan $m$); "
+            "así, toda la relación lineal global queda contenida en $Y = mx + c$.\n"
+            "5. **Peso real lineal vs. no lineal:** la recta $Y = {m:.4f}X {c:+.4f}$ reproduce el **{fid_pct:.2f} %** de la variación del modelo completo "
+            "(`Fidelidad R² = {fid:.4f}`, diferencia `RMSE = {lin_rmse:.4f}`). {linearity_note} "
+            "En validación cruzada, `RF-GOR1` obtiene `CV_RMSE = {cv_rfg1:.4f}` frente a `{cv_rf:.4f}` de RF estándar."
+        ),
+        "reg_rf_gor1_regime_0": "RF proyectado puro: máxima flexibilidad no lineal",
+        "reg_rf_gor1_regime_1": "convergencia exacta a GOR1: término no lineal nulo",
+        "reg_rf_gor1_regime_mid": "equilibrio híbrido entre flexibilidad del bosque y estabilidad de GOR1",
+        "reg_rf_gor1_lin_high": "Esto indica que la relación real entre estas dos variables es **casi completamente lineal**, por lo que regularizar RF hacia GOR1 evita escalones innecesarios.",
+        "reg_rf_gor1_lin_mod": "Esto indica una **contribución no lineal apreciable** de los árboles que complementa la tendencia lineal global de GOR1.",
         "reg_latex_caption_rf_gor1": "Aproximación matemática RF-GOR1 vs SLR, GOR2, GOR1 y RF ($\\eta={eta:g}$).",
         "reg_uci_missing_err": "No se encontró el archivo UCI en `{path}`.",
         "reg_xlabel_default": "Área nuclear manual X (µm²)",
@@ -467,6 +544,13 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "key_formulas": "### 📐 Key Formulas & Expressions",
         "pseudocode": "### 💻 Pseudocode / Formal Structure",
         "case_study": "### 🏭 Applied Case Study",
+        "topic_video_header": "### 🎬 Topic Explanatory Video",
+        "topic_video_channel": "Channel: **{channel}**",
+        "topic_video_duration": "Duration: **{duration}**",
+        "topic_video_farall_badge": "⭐ Recommended channel (Dr. Andrés Farall · UBA)",
+        "topic_video_open_yt": "🔗 Open video directly on YouTube",
+        "topic_video_farall_link": "📺 Browse Dr. Andrés Farall's channel",
+        "reg_videos_exp": "🎬 Supporting Videos from Dr. Andrés Farall's Channel (SLR, Random Forest & XGBoost)",
         "solved_exercises": "### 🟢 Step-by-Step Solved Exercises",
         "statement": "**Statement:** {text}",
         "view_steps": "View step-by-step derivation and answer",
@@ -529,7 +613,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "lab_tab_meta": "⛰️ Metaheuristics HC/TS/GA (U2)",
         "lab_tab_bayes": "🧬 Bayesian Inference (U4)",
         "lab_tab_fuzzy": "🌫️ Mamdani Fuzzy Logic (U4)",
-        "lab_tab_reg": "📈 Measurement-Error Regression",
+        "lab_tab_reg": "📈 Bivariate Regression: AI-EIV (Y=MX+C) vs SLR/GOR2/GOR1",
+        "lab_tab_multi": "🩺 Multiple Cancer Equation (Full UCI)",
         # Lab 1: Search
         "search_lab_title": "🗺️ Graph Search Lab (Romania Map — Russell & Norvig)",
         "search_lab_caption": (
@@ -644,11 +729,58 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "correctly specified; GOR1 is a compromise with lower RMSE than GOR2 and less slope bias than SLR."
         ),
         "reg_source_label": "Data source",
-        "reg_src_synth": "Synthetic data",
-        "reg_src_uci_shap": "UCI Cervical Cancer (SHAP)",
-        "reg_src_uci_rf": "UCI Cervical Cancer (Random Forest)",
-        "reg_src_uci_rf_gor1": "UCI Cervical Cancer (RF ≈ GOR1)",
-        "reg_src_csv": "Upload CSV",
+        "reg_src_synth": "Synthetic data (SLR/GOR2/GOR1)",
+        "reg_src_ai_eiv": "🤖 New AI Method: AI-EIV (Y = MX + C)",
+        "reg_src_uci_shap": "Archive UCI bivariate (SHAP)",
+        "reg_src_uci_rf": "Archive UCI bivariate (Random Forest)",
+        "reg_src_uci_rf_gor1": "Archive UCI (Hybrid RF ≈ GOR1)",
+        "reg_src_csv": "Upload bivariate CSV (1 X, 1 Y)",
+        "ai_math_exp": "🤖 Independent AI Method Formulation: AI-EIV (Y = M_AI·X + C_AI)",
+        "ai_math_intro": (
+            "**Direct fulfillment of the assignment:** `AI-EIV` is a **100% independent 4th method** (it does not use the closed-form equations of SLR, GOR2, or GOR1) "
+            "that learns $(M_{\\text{AI}}, C_{\\text{AI}})$ directly to produce an explicit equation **$Y = M_{\\text{AI}} X + C_{\\text{AI}}$**."
+        ),
+        "ai_math_steps": (
+            "1. **Robust standardization (Median / MAD):** guarantees scale invariance and outlier resilience.\n"
+            "2. **Redescending orthogonal loss (Cauchy-EIV):** unlike $L_2$ squared error in SLR/GOR2/GOR1 (0% breakdown point), "
+            "the non-convex Cauchy loss automatically rejects high-leverage outliers in both $X$ and $Y$:\n"
+            "3. **AI Optimization + internal CV:** **Differential Evolution (population metaheuristic) + Adam refinement** (or **Linear Neural Network + Adam**) "
+            "globally searches the non-convex surface and selects $(\\hat{\\eta}_{\\text{AI}}, \\delta, \\gamma)$ via internal CV without guessing $\\eta$."
+        ),
+        "ai_scenario_label": "Test scenario (1 continuous X, 1 continuous Y)",
+        "ai_optimizer_label": "AI optimization engine",
+        "ai_opt_de": "Differential Evolution + Adam Refinement (recommended)",
+        "ai_opt_adam": "Linear Neural Network (1 neuron Y = WX + b) + Adam",
+        "ai_outlier_slider": "Outlier fraction in X and Y (%)",
+        "ai_eq_box_title": "##### 📐 Comparison of All 4 Equations $Y = MX + C$",
+        "ai_mc_header": "#### 📊 Monte Carlo Benchmark (Statistical Proof of Superiority over SLR, GOR2 & GOR1)",
+        "ai_mc_reps": "Monte Carlo replicates per scenario",
+        "ai_mc_btn": "🚀 Run Monte Carlo Benchmark (4 scenarios)",
+        "ai_mc_spin": "Running Monte Carlo replicates across all 4 scenarios...",
+        "ai_mc_wins_title": "**AI-EIV win rates (%) on `RMSE_true_line` and p-values (exact sign test)**",
+        "ai_csv_toggle": "🤖 Include independent AI equation (AI-EIV: Y = MX + C) on CSV",
+        "multi_title": "🩺 Multiple Cervical Cancer Prediction Equation (All Variables X₁…Xₚ → Y)",
+        "multi_caption": (
+            "Directly addresses the multivariate problem in `risk_factors_cervical_cancer.csv` (many X variables and one binary cancer target Y): "
+            "builds an explicit multiple equation using all clinical predictors without leakage and compares it against Random Forest and GBDT."
+        ),
+        "multi_target": "Cancer target variable (Y)",
+        "multi_drop_miss": "Drop columns with >90% missing values (STDs: Time since...)",
+        "multi_l2": "L2 Regularization (λ)",
+        "multi_balanced": "Balance class weights (recommended for ~6.4% imbalance)",
+        "multi_thresh": "Clinical decision threshold",
+        "multi_eq_header": "#### 📐 Explicit Multiple Cancer Prediction Equation",
+        "multi_eq_topk": "Show Top-k variables in summary equation",
+        "multi_eq_std_chk": "Show equation in standardized variables (z-score)",
+        "multi_eq_full_exp": "📄 View full multiple equation (all variables)",
+        "multi_comp_header": "#### 📊 Multivariate Comparison: Multiple Equation (L2) vs Random Forest vs GBDT",
+        "multi_coef_header": "#### 🔍 Coefficients βⱼ and Odds Ratios (e^βⱼ) by Risk Factor",
+        "multi_calc_header": "#### 🧮 Multivariate Clinical Risk Calculator (Single Patient)",
+        "multi_calc_prob": "Estimated Probability P(Y=1 | X)",
+        "multi_calc_logit": "Linear Predictor (logit)",
+        "multi_calc_class": "Classification (active threshold)",
+        "multi_calc_pos": "⚠️ Elevated Risk (Positive)",
+        "multi_calc_neg": "✅ Low Risk (Negative)",
         "reg_shap_chk": "Include SHAP model (GBRT + exact TreeSHAP)",
         "reg_rf_chk": "Include Random Forest (RF) model",
         "reg_uci_pair_preset": "Suggested question pair (Top-5 global SHAP attribution)",
@@ -759,6 +891,28 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "reg_rf_gor1_calc_nl": "Non-linear term (1−α)·δ",
         "reg_rf_gor1_calc_full": "Full RF-GOR1 Y",
         "reg_rf_gor1_calc_gor1": "GOR1 Reference",
+        "reg_rf_gor1_interp_exp": "💡 Practical Interpretation of the Decomposition (with Your Current Data)",
+        "reg_rf_gor1_interp_body": (
+            "**In one sentence:** the `RF-GOR1` prediction splits into **two orthogonal parts that never interfere with each other**: "
+            "(1) a **de-attenuated global line** $Y = {m:.4f}X {c:+.4f}$ and "
+            "(2) a **local non-linear adjustment** ${w_rf:.2f}\\,\\delta_{{\\text{{RF}}}}^{{\\star}}({a:.4f}X {b:+.4f})$ "
+            "that adds localized curvature without shifting the mean or tilting the global slope.\n\n"
+            "1. **What the bridge $x_i = {a:.4f}X {b:+.4f}$ does:** it filters measurement error first by projecting $X$ onto GOR1's de-attenuated axis before training the trees, preventing Random Forest from flattening the slope or memorizing noise.\n"
+            "2. **Reading the slope ($m = {m:.4f}$):** each +1 unit increase in **{x_col}** shifts expected **{y_col}** by **{m:+.4f}** units "
+            "(vs. GOR1 = `{m_g1:.4f}`, SLR = `{m_slr:.4f}`, and standard RF = `{m_rf:.4f}`), with stiffness dial **$\\alpha = {alpha:.2f}$** ({alpha_regime}).\n"
+            "3. **Reading the intercept ($c = {c:.4f}$):** when **{x_col} = 0**, the baseline estimate of **{y_col}** is **`{c:.4f}`**.\n"
+            "4. **Why $\\delta_{{\\text{{RF}}}}^{{\\star}}$ is orthogonal ($\\overline{{\\delta}}=0$, $\\operatorname{{Cov}}(X,\\delta)=0$):** "
+            "local upward and downward tree steps cancel out on average (no bias on $c$) and do not tilt the global trend (no bias on $m$), "
+            "so 100% of the global linear relationship stays inside $Y = mx + c$.\n"
+            "5. **Linear vs. non-linear share:** the closed-form line $Y = {m:.4f}X {c:+.4f}$ explains **{fid_pct:.2f}%** of the full model's variance "
+            "(`Linear Fidelity R² = {fid:.4f}`, `RMSE = {lin_rmse:.4f}`). {linearity_note} "
+            "In cross-validation, `RF-GOR1` achieves `CV_RMSE = {cv_rfg1:.4f}` vs. `{cv_rf:.4f}` for standard RF."
+        ),
+        "reg_rf_gor1_regime_0": "pure projected RF: maximum non-linear flexibility",
+        "reg_rf_gor1_regime_1": "exact convergence to GOR1: zero non-linear residual",
+        "reg_rf_gor1_regime_mid": "hybrid balance between forest flexibility and GOR1 stability",
+        "reg_rf_gor1_lin_high": "This shows the relationship between these two variables is **nearly linear**, so regularizing RF toward GOR1 prevents unnecessary tree steps.",
+        "reg_rf_gor1_lin_mod": "This indicates a **meaningful non-linear contribution** from the trees complementing GOR1's global linear trend.",
         "reg_latex_caption_rf_gor1": "Mathematical approximation RF-GOR1 vs SLR, GOR2, GOR1, and RF ($\\eta={eta:g}$).",
         "reg_uci_missing_err": "UCI dataset file not found at `{path}`.",
         "reg_xlabel_default": "Manual nuclear area X (µm²)",

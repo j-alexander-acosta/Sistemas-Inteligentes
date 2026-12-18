@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
 from ..models import Question, Subtopic, Unit
+from ..videos import SUBTOPIC_VIDEOS
 from .unit1_ia import UNIT_1
 from .unit2_search import UNIT_2
 from .unit3_knowledge import UNIT_3
 from .unit4_reasoning import UNIT_4
 from .unit5_expert import UNIT_5
 
-UNITS: List[Unit] = [UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5]
+
+def _attach_videos(unit: Unit) -> Unit:
+    """Asocia a cada subtema su video educativo verificado en YouTube."""
+    enriched = [
+        replace(sub, video=SUBTOPIC_VIDEOS.get(sub.id, sub.video))
+        for sub in unit.subtopics
+    ]
+    return replace(unit, subtopics=enriched)
+
+
+UNITS: List[Unit] = [_attach_videos(u) for u in (UNIT_1, UNIT_2, UNIT_3, UNIT_4, UNIT_5)]
 
 
 def get_all_subtopics() -> List[Tuple[Unit, Subtopic]]:

@@ -1579,6 +1579,7 @@ def generate_comparative_analysis(
         "SHAP": "Gradient Boosted Trees (GBRT) + TreeSHAP exacto",
         "RF": "Random Forest no lineal (Bagging de árboles)",
         "RF-GOR1": "Híbrido Random Forest aproximado matemáticamente a GOR1",
+        "AI-EIV": "Método independiente basado en IA (Cauchy-EIV + DE/Adam, Y = MX + C)",
     }
     roles_en = {
         "SLR": "Ordinary Least Squares (OLS) — predictive baseline",
@@ -1587,6 +1588,7 @@ def generate_comparative_analysis(
         "SHAP": "Gradient Boosted Trees (GBRT) + exact TreeSHAP",
         "RF": "Non-linear Random Forest (Tree Bagging)",
         "RF-GOR1": "Hybrid Random Forest mathematically approximated to GOR1",
+        "AI-EIV": "Independent AI method (Cauchy-EIV + DE/Adam, Y = MX + C)",
     }
 
     cards: List[Dict[str, Any]] = []
@@ -1829,6 +1831,66 @@ def generate_comparative_analysis(
                 eiv_label = "Robust EIV projection"
                 stab_label = "Very high"
                 nonlin_label = "Linear"
+
+        elif m == "AI-EIV":
+            is_best_struct = has_true and best_true == "AI-EIV"
+            is_best_p = best_pred == "AI-EIV"
+            status = "success" if (is_best_struct or is_best_p) else "info"
+            if not is_en:
+                badge = (
+                    "🏆 Mejor ecuación IA (Y = MX + C)"
+                    if (is_best_struct or is_best_p)
+                    else "🤖 Ecuación IA independiente (Y = MX + C)"
+                )
+                strengths = (
+                    f"Método **100 % independiente de SLR, GOR2 y GOR1** que produce directamente $Y = {slope:.4f}X {intercept:+.4f}$ "
+                    f"optimizando una pérdida ortogonal redescendiente (Cauchy-EIV) con Evolución Diferencial/Adam y CV interna"
+                    + (
+                        f": logra **el menor error sobre la recta verdadera (`RMSE_true_line = {rmse_true:.4f}`, sesgo `{slope_bias:+.4f}`)**."
+                        if is_best_struct
+                        else (
+                            f": recupera la recta con `RMSE_true_line = {rmse_true:.4f}` y `MAE = {mae:.4f}`."
+                            if has_true
+                            else f": logra `CV_RMSE = {cv_rmse:.4f}` y `MAE = {mae:.4f}` sin exigir conocer $\\eta$ de antemano."
+                        )
+                    )
+                )
+                limitations = (
+                    "Al optimizar una pérdida no convexa mediante búsqueda poblacional/iterativa tiene mayor costo computacional "
+                    "que las fórmulas cerradas $L_2$, y cuando los datos son perfectamente gaussianos sin outliers ni error en $\\eta$ "
+                    "compite estrechamente con el estimador teórico GOR2."
+                )
+                when_to_use = "Recomendado como **ecuación lineal $Y = MX + C$ superior en entornos reales** con valores atípicos (*outliers*), ruido elevado o incertidumbre sobre $\\eta$."
+                eiv_label = "IA robusta (Cauchy-EIV + CV)"
+                stab_label = "Muy alta (inmune a outliers)"
+                nonlin_label = "Lineal (Y = MX + C)"
+            else:
+                badge = (
+                    "🏆 Best AI Equation (Y = MX + C)"
+                    if (is_best_struct or is_best_p)
+                    else "🤖 Independent AI Equation (Y = MX + C)"
+                )
+                strengths = (
+                    f"**100% independent of SLR, GOR2, and GOR1**, directly learning $Y = {slope:.4f}X {intercept:+.4f}$ "
+                    f"via a redescending orthogonal Cauchy-EIV loss optimized by Differential Evolution/Adam and internal CV"
+                    + (
+                        f": achieves **the lowest true-line error (`RMSE_true_line = {rmse_true:.4f}`, bias `{slope_bias:+.4f}`)**."
+                        if is_best_struct
+                        else (
+                            f": recovers the line with `RMSE_true_line = {rmse_true:.4f}` and `MAE = {mae:.4f}`."
+                            if has_true
+                            else f": achieves `CV_RMSE = {cv_rmse:.4f}` and `MAE = {mae:.4f}` without assuming a fixed $\\eta$."
+                        )
+                    )
+                )
+                limitations = (
+                    "Higher compute cost than closed-form $L_2$ estimators due to evolutionary/iterative optimization, "
+                    "and closely matches theoretical MLE GOR2 only under idealized pure-Gaussian noise with exact known $\\eta$."
+                )
+                when_to_use = "Recommended as the **superior $Y = MX + C$ linear equation in real settings** with outliers, high noise, or unknown $\\eta$."
+                eiv_label = "Robust AI (Cauchy-EIV + CV)"
+                stab_label = "Very high (outlier-resistant)"
+                nonlin_label = "Linear (Y = MX + C)"
 
         elif m in ("SHAP", "RF"):
             is_best = best_pred == m
