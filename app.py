@@ -1776,6 +1776,77 @@ def render_multivariate_cancer_lab() -> None:
             width="stretch",
         )
 
+    # Demostración matemática y sustitución numérica paso a paso en vivo
+    with st.expander(_t("multi_math_proof_exp"), expanded=False):
+        st.markdown(_t("multi_math_step1"))
+        st.latex(
+            r"\text{Odds} = \frac{P}{1 - P}, \qquad "
+            r"z = \ln\!\left(\frac{P}{1 - P}\right) = \beta_0 + \sum_{j=1}^{p} \beta_j X_j"
+        )
+        st.latex(
+            r"\frac{P}{1 - P} = e^z \;\Longrightarrow\; P(1 + e^z) = e^z \;\Longrightarrow\; "
+            r"P(Y = 1 \mid \mathbf{X}) = \frac{e^z}{1 + e^z} = \frac{1}{1 + e^{-z}}"
+        )
+
+        st.markdown(_t("multi_math_step2", lam=l2_reg))
+        st.latex(
+            r"z = \tilde{\beta}_0 + \sum_{j=1}^{p} \tilde{\beta}_j \left(\frac{X_j - \mu_j}{s_j}\right)"
+            r" = \underbrace{\left(\tilde{\beta}_0 - \sum_{j=1}^{p}\frac{\tilde{\beta}_j \mu_j}{s_j}\right)}_{\beta_0}"
+            r" + \sum_{j=1}^{p} \underbrace{\left(\frac{\tilde{\beta}_j}{s_j}\right)}_{\beta_j} X_j"
+        )
+        eq_obj = report.equation
+        top_row = report.coefficients_df.iloc[0]
+        top_feat = str(top_row["feature"])
+        top_j = eq_obj.feature_names.index(top_feat)
+        st.caption(
+            f"Verificación numérica en `{top_feat}`: "
+            f"`β_std / s = {eq_obj.coefs_std[top_j]:+.4f} / {eq_obj.stds[top_j]:.4f} = {eq_obj.coefs_orig[top_j]:+.4f}` "
+            f"(media μ = `{eq_obj.means[top_j]:.4f}`, intercepto original β₀ = `{eq_obj.intercept_orig:+.4f}`)."
+            if not is_en
+            else f"Numerical check on `{top_feat}`: "
+            f"`β_std / s = {eq_obj.coefs_std[top_j]:+.4f} / {eq_obj.stds[top_j]:.4f} = {eq_obj.coefs_orig[top_j]:+.4f}` "
+            f"(mean μ = `{eq_obj.means[top_j]:.4f}`, original intercept β₀ = `{eq_obj.intercept_orig:+.4f}`)."
+        )
+
+        st.markdown(_t("multi_math_step3", n_vars=report.n_features))
+        contrib_all = pred_res["contributions"]
+        shown_c = contrib_all.head(5)
+        terms_latex = [f"{eq_obj.intercept_orig:.4f}"]
+        for _, cr in shown_c.iterrows():
+            coef_v = float(cr["coef_orig"])
+            x_v = float(cr["value"])
+            sign = "+" if coef_v >= 0 else "-"
+            terms_latex.append(f"{sign} {abs(coef_v):.4f}({x_v:.2f})")
+        if len(contrib_all) > 5:
+            rest_sum = float(contrib_all.iloc[5:]["contribution_logit"].sum())
+            sign_r = "+" if rest_sum >= 0 else "-"
+            terms_latex.append(f"{sign_r} {abs(rest_sum):.4f}_{{\\text{{resto ({len(contrib_all) - 5} vars)}}}}")
+
+        z_val = float(pred_res["logit"])
+        exp_neg_z = float(np.exp(-max(-35.0, min(35.0, z_val))))
+        prob_val = float(pred_res["probability"])
+        st.latex(r"z = " + " ".join(terms_latex) + f" = {z_val:+.4f}")
+        st.latex(
+            rf"P({target_col}=1 \mid \mathbf{{X}}) = \frac{{1}}{{1 + e^{{-({z_val:+.4f})}}}} "
+            rf"= \frac{{1}}{{1 + {exp_neg_z:.4f}}} = {prob_val:.4f} \;\; ({prob_val * 100:.2f}\%)"
+        )
+
+        st.markdown(
+            _t(
+                "multi_math_step4",
+                top_feat=top_feat,
+                top_b=float(top_row["coef_orig"]),
+                top_or=float(top_row["odds_ratio_unit"]),
+                slr_auc=float(cmp_gor.comparison_table.loc["SLR", "CV_ROC_AUC"]),
+                best_auc=float(cmp_gor.comparison_table.loc[cmp_gor.best_model, "CV_ROC_AUC"]),
+                best_m=cmp_gor.best_model,
+            )
+        )
+        st.latex(
+            r"\frac{\text{Odds}(X_j + 1)}{\text{Odds}(X_j)} = e^{\beta_j}, \qquad "
+            r"M_1 X_i + C_1 > M_1 X_k + C_1 \iff X_i > X_k \iff M_2 X_i + C_2 > M_2 X_k + C_2 \;\;(M_1, M_2 > 0)"
+        )
+
 
 def render_simulator_by_id(simulator_id: str) -> None:
     if simulator_id == "search_graph":

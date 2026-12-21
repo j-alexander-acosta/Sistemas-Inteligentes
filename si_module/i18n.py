@@ -325,6 +325,26 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "multi_vs_gor_dl_png": "⬇️ Gráfica Comparativa PNG (300 DPI)",
         "multi_trends_header": "##### 📈 Curvas y tendencia de cada modelo (SLR, GOR2, GOR1, AI-EIV, Ecuación Múltiple, RF y GBDT)",
         "multi_trends_dl_png": "⬇️ Gráfica de Tendencias PNG (300 DPI)",
+        "multi_math_proof_exp": "📐 Demostración matemática y sustitución paso a paso (ejemplo numérico en vivo)",
+        "multi_math_step1": (
+            "**1. Derivación desde los *odds* y el *logit* hasta la probabilidad $P(Y=1 \\mid \\mathbf{X}) \\in (0, 1)$:**  \n"
+            "A diferencia de una recta $Y = MX + C$ (que toma valores en $(-\\infty, +\\infty)$), la ecuación logística iguala el logaritmo de los *odds* al predictor lineal $z$ y despeja $P$:"
+        ),
+        "multi_math_step2": (
+            "**2. Estimación regularizada (L2) y des-estandarización exacta a escala original:**  \n"
+            "El modelo se ajusta primero sobre variables estandarizadas $Z_j = (X_j - \\mu_j)/s_j$ minimizando la log-verosimilitud negativa penalizada por $\\lambda = {lam:g}$, y luego se sustituye $Z_j$ para recuperar los coeficientes en unidades clínicas originales:"
+        ),
+        "multi_math_step3": (
+            "**3. Sustitución numérica paso a paso (en vivo con la paciente de la calculadora):**  \n"
+            "Al sustituir los valores actuales de la paciente en la ecuación ajustada ({n_vars} variable(s)):"
+        ),
+        "multi_math_step4": (
+            "**4. Interpretación del Odds Ratio ($e^{{\\beta_j}}$) y prueba de invariancia monótona frente a SLR / GOR1 / GOR2:**  \n"
+            "Incrementar una variable $X_j$ en $+1$ unidad multiplica los *odds* por $e^{{\\beta_j}}$ "
+            "(para **{top_feat}**: $\\beta = {top_b:+.4f} \\implies \\text{{OR}} = e^{{{top_b:.4f}}} = \\mathbf{{{top_or:.3f}}}$).  \n"
+            "Por otro lado, para cualquier par de rectas bivariadas con pendiente del mismo signo (`SLR`, `GOR1`, `GOR2`), el ordenamiento de las pacientes es idéntico ($M_1 X_i + C_1 > M_1 X_k + C_1 \\iff X_i > X_k$), "
+            "por lo que empatan en `CV_ROC_AUC = {slr_auc:.4f}`, mientras los modelos de IA alcanzan **`{best_auc:.4f}`** (`{best_m}`)."
+        ),
         "reg_shap_chk": "Incluir modelo SHAP (GBRT + TreeSHAP exacto)",
         "reg_rf_chk": "Incluir modelo Random Forest (RF)",
         "reg_uci_pair_preset": "Par de preguntas sugerido (Top-5 atribución global SHAP)",
@@ -817,6 +837,26 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "multi_vs_gor_dl_png": "⬇️ Comparison Chart PNG (300 DPI)",
         "multi_trends_header": "##### 📈 Trend Curves of Each Model (SLR, GOR2, GOR1, AI-EIV, Multiple Eq., RF & GBDT)",
         "multi_trends_dl_png": "⬇️ Trend Curves PNG (300 DPI)",
+        "multi_math_proof_exp": "📐 Mathematical Proof & Step-by-Step Substitution (Live Numerical Example)",
+        "multi_math_step1": (
+            "**1. Derivation from odds and logit to valid probability $P(Y=1 \\mid \\mathbf{X}) \\in (0, 1)$:**  \n"
+            "Unlike an unbounded line $Y = MX + C \\in (-\\infty, +\\infty)$, the logistic equation equates the log-odds to the linear predictor $z$ and solves for $P$:"
+        ),
+        "multi_math_step2": (
+            "**2. L2-regularized estimation and exact un-standardization back to original units:**  \n"
+            "Coefficients are fitted on standardized predictors $Z_j = (X_j - \\mu_j)/s_j$ with penalty $\\lambda = {lam:g}$, then substituted back to original clinical units:"
+        ),
+        "multi_math_step3": (
+            "**3. Live step-by-step numerical substitution (using the current calculator patient):**  \n"
+            "Plugging the current patient's values into the fitted equation ({n_vars} variable(s)):"
+        ),
+        "multi_math_step4": (
+            "**4. Odds Ratio ($e^{{\\beta_j}}$) interpretation & monotone invariance proof vs. SLR / GOR1 / GOR2:**  \n"
+            "Increasing $X_j$ by $+1$ unit multiplies the odds by $e^{{\\beta_j}}$ "
+            "(for **{top_feat}**: $\\beta = {top_b:+.4f} \\implies \\text{{OR}} = e^{{{top_b:.4f}}} = \\mathbf{{{top_or:.3f}}}$).  \n"
+            "Meanwhile, any two single-variable lines with the same slope sign (`SLR`, `GOR1`, `GOR2`) produce the exact same patient ranking ($M_1 X_i + C_1 > M_1 X_k + C_1 \\iff X_i > X_k$), "
+            "tying at `CV_ROC_AUC = {slr_auc:.4f}`, whereas AI models reach **`{best_auc:.4f}`** (`{best_m}`)."
+        ),
         "reg_shap_chk": "Include SHAP model (GBRT + exact TreeSHAP)",
         "reg_rf_chk": "Include Random Forest (RF) model",
         "reg_uci_pair_preset": "Suggested question pair (Top-5 global SHAP attribution)",
