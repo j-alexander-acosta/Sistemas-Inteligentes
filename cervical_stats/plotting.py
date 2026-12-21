@@ -781,7 +781,8 @@ def plot_multivariate_coefficients(
     sub = coef_df.head(int(top_n)).iloc[::-1]
     colors = ["#dc2626" if v >= 0 else "#2563eb" for v in sub["coef_std"]]
 
-    fig, ax = plt.subplots(figsize=(8.6, 5.2))
+    fig_h = max(2.6, min(5.4, 0.50 * len(sub) + 1.5))
+    fig, ax = plt.subplots(figsize=(8.6, fig_h))
     bars = ax.barh(sub["feature"], sub["coef_std"], color=colors, alpha=0.88, edgecolor="#1e293b", linewidth=0.5)
     ax.axvline(0.0, color="#0f172a", linewidth=1.0)
     span = max(0.2, float(sub["coef_std"].abs().max()))
@@ -795,6 +796,182 @@ def plot_multivariate_coefficients(
     ax.set_xlabel("Standardized Coefficient β_std (Red = Higher Risk, Blue = Lower Risk)" if is_en else "Coeficiente Estandarizado β_std (Rojo = Mayor Riesgo, Azul = Menor Riesgo)")
     ax.set_title("Top Risk Factors in the Multiple Cancer Prediction Equation" if is_en else "Factores Principales de la Ecuación Múltiple de Predicción de Cáncer")
     ax.grid(axis="x", linestyle="--", alpha=0.35)
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_cancer_vs_gor_slr(
+    comparison: object,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Gráfica 2 paneles (300 DPI): (A) CV ROC-AUC y CV PR-AUC; (B) Brier Score y % fuera de [0,1]."""
+    is_en = lang == "en"
+    tbl: pd.DataFrame = getattr(comparison, "comparison_table")
+    models = list(tbl.index)
+    palette = {
+        "SLR": "#1f77b4",
+        "GOR2": "#d62728",
+        "GOR1": "#2ca02c",
+        "AI-EIV": "#db2777",
+        "Ecuación Múltiple (L2)": "#2563eb",
+        "Random Forest": "#ea580c",
+        "GBDT (SHAP)": "#7c3aed",
+    }
+    colors = [palette.get(m, "#475569") for m in models]
+    y_pos = np.arange(len(models))
+
+    fig, axes = plt.subplots(1, 2, figsize=(13.6, 4.9))
+
+    # Panel A: CV ROC-AUC (barras) + CV PR-AUC (anotación)
+    ax0 = axes[0]
+    rocs = tbl["CV_ROC_AUC"].to_numpy(dtype=float)
+    prs = tbl["CV_PR_AUC"].to_numpy(dtype=float)
+    bars0 = ax0.barh(y_pos, rocs, color=colors, alpha=0.88, edgecolor="#1e293b", linewidth=0.5)
+    ax0.axvline(0.50, color="#64748b", linestyle="--", linewidth=1.2, label="Azar (0.50)" if not is_en else "Random (0.50)")
+    for bar, r_v, pr_v in zip(bars0, rocs, prs):
+        ax0.text(
+            min(0.98, max(0.02, r_v)) + 0.015,
+            bar.get_y() + bar.get_height() / 2.0,
+            f"ROC={r_v:.3f} | PR={pr_v:.3f}",
+            va="center",
+            fontsize=8.0,
+        )
+    ax0.set_yticks(y_pos)
+    ax0.set_yticklabels(models, fontsize=8.5)
+    ax0.invert_yaxis()
+    ax0.set_xlim(0.0, 1.18)
+    ax0.set_xlabel("Stratified k-Fold CV ROC-AUC (higher is better)" if is_en else "CV ROC-AUC estratificado (mayor es mejor)")
+    ax0.set_title("(A) Out-of-Sample Discrimination vs SLR / GOR2 / GOR1" if is_en else "(A) Discriminación Fuera de Muestra vs SLR / GOR2 / GOR1")
+    ax0.grid(axis="x", linestyle="--", alpha=0.35)
+    ax0.legend(loc="lower right", fontsize=8.0)
+
+    # Panel B: Brier Score + % predicciones inválidas fuera de [0, 1]
+    ax1 = axes[1]
+    briers = tbl["Brier"].to_numpy(dtype=float)
+    outs = tbl["Out_of_01_pct"].to_numpy(dtype=float)
+    bars1 = ax1.barh(y_pos, briers, color=colors, alpha=0.88, edgecolor="#1e293b", linewidth=0.5)
+    max_b = max(0.25, float(np.nanmax(briers)) * 1.48)
+    for bar, b_v, o_v in zip(bars1, briers, outs):
+        tag = f"Brier={b_v:.3f} | Out[0,1]={o_v:.1f}%"
+        ax1.text(b_v + max_b * 0.02, bar.get_y() + bar.get_height() / 2.0, tag, va="center", fontsize=8.0)
+    ax1.set_yticks(y_pos)
+    ax1.set_yticklabels(models, fontsize=8.5)
+    ax1.invert_yaxis()
+    ax1.set_xlim(0.0, max_b * 1.25)
+    ax1.set_xlabel("Brier Score (lower is better; 0% out of [0,1] required)" if is_en else "Brier Score (menor es mejor; 0 % fuera de [0,1] deseado)")
+    ax1.set_title("(B) Probabilistic Calibration & Range Validity" if is_en else "(B) Calibración Probabilística y Validez en [0, 1]")
+    ax1.grid(axis="x", linestyle="--", alpha=0.35)
+
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=dpi, bbox_inches="tight")
+    return fig
+
+
+def plot_cancer_model_trends(
+    comparison: object,
+    save_path: Optional[PathLike] = None,
+    dpi: int = 300,
+    lang: str = "es",
+) -> plt.Figure:
+    """Gráfica 2 paneles (300 DPI) con la curva/tendencia de cada uno de los 7 modelos.
+
+    - Panel (A): Tendencia estimada de riesgo P(Y=1 | X) vs variable X (SLR, GOR2, GOR1, AI-EIV,
+      Ecuación Múltiple L2, Random Forest y GBDT) junto a la prevalencia real observada por tramos.
+    - Panel (B): Curva de ganancia acumulada fuera de muestra (OOF): % de casos reales de cáncer
+      detectados al ordenar a las pacientes por riesgo predicho de cada modelo.
+    """
+    is_en = lang == "en"
+    grid_x = np.asarray(getattr(comparison, "trend_x_grid"), dtype=float)
+    trend_curves: Dict[str, np.ndarray] = getattr(comparison, "trend_curves")
+    emp_x, emp_y = getattr(comparison, "empirical_bins")
+    gains_curves: Dict[str, Tuple[np.ndarray, np.ndarray]] = getattr(comparison, "gains_curves")
+    x_name = str(getattr(comparison, "bivariate_x_col", "X"))
+    target_col = str(getattr(comparison, "target_col", "Biopsy"))
+    n_vars = int(getattr(comparison, "n_selected_features", 1))
+    tbl: pd.DataFrame = getattr(comparison, "comparison_table")
+
+    styles: Dict[str, Dict[str, object]] = {
+        "SLR": {"color": "#1f77b4", "linestyle": "--", "linewidth": 2.0},
+        "GOR2": {"color": "#d62728", "linestyle": "-.", "linewidth": 1.9},
+        "GOR1": {"color": "#2ca02c", "linestyle": "-", "linewidth": 2.0},
+        "AI-EIV": {"color": "#db2777", "linestyle": "--", "linewidth": 2.1},
+        "Ecuación Múltiple (L2)": {"color": "#2563eb", "linestyle": "-", "linewidth": 2.5},
+        "Random Forest": {"color": "#ea580c", "linestyle": "-", "linewidth": 2.6},
+        "GBDT (SHAP)": {"color": "#7c3aed", "linestyle": ":", "linewidth": 2.5},
+    }
+
+    fig, axes = plt.subplots(1, 2, figsize=(14.2, 5.4))
+
+    # Panel A: Tendencia predicha frente a la variable X + prevalencia empírica
+    ax0 = axes[0]
+    if len(emp_x) > 0:
+        ax0.scatter(
+            emp_x, emp_y, s=54, color="#0f172a", zorder=7,
+            label=("Observed rate by bin" if is_en else "Prevalencia real observada (tramos)"),
+        )
+    ax0.axhline(0.0, color="#94a3b8", linestyle=":", linewidth=1.0)
+    ax0.axhline(1.0, color="#94a3b8", linestyle=":", linewidth=1.0)
+
+    y_max_seen = max(0.25, float(np.max(emp_y)) * 1.25 if len(emp_y) else 0.25)
+    for m_name, y_curve in trend_curves.items():
+        y_arr = np.asarray(y_curve, dtype=float)
+        # Evitar que una explosión de GOR2 aplaste visualmente las otras 6 curvas
+        if m_name == "GOR2" and float(np.max(np.abs(y_arr))) > 2.5:
+            y_plot = np.clip(y_arr, -0.2, 1.2)
+            lbl = f"GOR2 (recortada)" if not is_en else "GOR2 (clipped)"
+        else:
+            y_plot = y_arr
+            lbl = m_name
+            y_max_seen = max(y_max_seen, min(1.05, float(np.max(y_plot)) * 1.15))
+        ax0.plot(grid_x, y_plot, label=lbl, **styles.get(m_name, {"linewidth": 2.0}))  # type: ignore[arg-type]
+
+    ax0.set_ylim(-0.04, min(1.08, max(0.35, y_max_seen)))
+    ax0.set_xlabel(f"{x_name} (X)")
+    ax0.set_ylabel(
+        f"Predicted Risk / Score P({target_col}=1 | X)" if is_en else f"Riesgo / Puntaje predicho P({target_col}=1 | X)"
+    )
+    ax0.set_title(
+        f"(A) Model Trend Curves vs {x_name}"
+        if is_en
+        else f"(A) Curva / Tendencia de cada Modelo sobre {x_name}"
+    )
+    ax0.grid(alpha=0.3)
+    ax0.legend(loc="best", fontsize=7.8, framealpha=0.92, ncol=1)
+
+    # Panel B: Curva de Ganancia Acumulada OOF (separación real de riesgo)
+    ax1 = axes[1]
+    ax1.plot([0, 100], [0, 100], linestyle="--", color="#94a3b8", linewidth=1.4, label=("Random baseline" if is_en else "Azar (sin modelo)"))
+    for m_name, (px, py) in gains_curves.items():
+        auc_v = float(tbl.loc[m_name, "CV_ROC_AUC"]) if m_name in tbl.index else float("nan")
+        ax1.plot(
+            px, py,
+            label=f"{m_name} (AUC={auc_v:.3f})",
+            **styles.get(m_name, {"linewidth": 2.0}),  # type: ignore[arg-type]
+        )
+
+    ax1.set_xlim(0, 100)
+    ax1.set_ylim(0, 102)
+    ax1.set_xlabel(
+        "% of Patients Ranked by Predicted Risk" if is_en else "% de Pacientes Ordenadas por Mayor Riesgo Predicho"
+    )
+    ax1.set_ylabel(
+        f"% of True {target_col}=1 Cases Captured" if is_en else f"% de Casos Reales ({target_col}=1) Detectados"
+    )
+    ax1.set_title(
+        f"(B) Out-of-Sample Detection Trend (Cumulative Gains · {n_vars} var(s))"
+        if is_en
+        else f"(B) Tendencia de Detección Fuera de Muestra (Ganancia Acumulada · {n_vars} var(s))"
+    )
+    ax1.grid(alpha=0.3)
+    ax1.legend(loc="lower right", fontsize=7.8, framealpha=0.92)
+
     fig.tight_layout()
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)

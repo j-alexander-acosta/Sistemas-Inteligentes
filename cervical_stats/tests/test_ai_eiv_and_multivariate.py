@@ -11,6 +11,7 @@ import pytest
 from cervical_stats import (
     DEFAULT_UCI_CSV,
     DIAGNOSTIC_COLS,
+    compare_cancer_with_gor_slr,
     compare_with_ai_eiv,
     fit_ai_eiv,
     fit_multivariate_cancer_models,
@@ -19,6 +20,8 @@ from cervical_stats import (
     run_monte_carlo_benchmark,
 )
 from cervical_stats.plotting import (
+    plot_cancer_model_trends,
+    plot_cancer_vs_gor_slr,
     plot_monte_carlo_benchmark,
     plot_multivariate_cancer_roc_pr,
     plot_multivariate_coefficients,
@@ -101,6 +104,39 @@ def test_multivariate_cancer_equation_no_leakage() -> None:
     plt.close(plot_multivariate_cancer_roc_pr(rep))
     plt.close(plot_multivariate_coefficients(rep.coefficients_df))
 
+    # Selección explícita de solo 1 variable y solo 2 variables
+    rep_1 = fit_multivariate_cancer_models(
+        target_col="Biopsy", selected_features=["Hormonal Contraceptives (years)"], cv_folds=3, seed=42
+    )
+    assert rep_1.n_features == 1
+    assert rep_1.equation.feature_names == ("Hormonal Contraceptives (years)",)
+    assert "adicionales" not in rep_1.equation.format_equation()
+    plt.close(plot_multivariate_coefficients(rep_1.coefficients_df))
+
+    rep_2 = fit_multivariate_cancer_models(
+        target_col="Biopsy", selected_features=["Num of pregnancies", "Hormonal Contraceptives (years)"], cv_folds=3, seed=42
+    )
+    assert rep_2.n_features == 2
+    assert len(rep_2.coefficients_df) == 2
+    plt.close(plot_multivariate_coefficients(rep_2.coefficients_df))
+
+    # Comparación directa frente a SLR, GOR2, GOR1 y AI-EIV + demostración de mejor modelo
+    for lang in ("es", "en"):
+        cmp = compare_cancer_with_gor_slr(report=rep_2, eta=1.0, cv_folds=3, seed=42, lang=lang)
+        assert list(cmp.comparison_table.index) == [
+            "SLR", "GOR2", "GOR1", "AI-EIV", "Ecuación Múltiple (L2)", "Random Forest", "GBDT (SHAP)"
+        ]
+        assert cmp.best_model in cmp.comparison_table.index
+        assert len(cmp.justification_markdown) > 200
+        assert "| SLR |" in cmp.markdown_report
+        assert set(cmp.trend_curves.keys()) == set(cmp.comparison_table.index)
+        assert set(cmp.gains_curves.keys()) == set(cmp.comparison_table.index)
+        plt.close(plot_cancer_vs_gor_slr(cmp, lang=lang))
+        plt.close(plot_cancer_model_trends(cmp, lang=lang))
+
+    with pytest.raises(ValueError):
+        fit_multivariate_cancer_models(target_col="Biopsy", selected_features=["Schiller"], cv_folds=3, seed=42)
+
 
 def test_app_ai_eiv_and_multivariate_tabs() -> None:
     AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
@@ -114,6 +150,12 @@ def test_app_ai_eiv_and_multivariate_tabs() -> None:
     assert not at.exception, at.exception
     metric_labels = {m.label for m in at.metric}
     assert {"Pendiente SLR", "Pendiente GOR2", "Pendiente GOR1", "Pendiente AI-EIV"} <= metric_labels
+
+    # Probar selección de solo 1 variable y solo 2 variables en la pestaña Ecuación Múltiple UCI
+    at.radio(key="multi_feat_mode").set_value("one").run()
+    assert not at.exception, at.exception
+    at.radio(key="multi_feat_mode").set_value("two").run()
+    assert not at.exception, at.exception
 
     # Probar también cambio a inglés en ambos laboratorios
     at.sidebar.button[0].click().run()

@@ -36,11 +36,13 @@ from cervical_stats import (
     DEFAULT_UCI_CSV,
     RECOMMENDED_SHAP_PAIRS,
     SCENARIO_SPECS,
+    available_cancer_predictors,
     bootstrap_comparison_with_rf,
     bootstrap_comparison_with_rf_gor1,
     bootstrap_comparison_with_shap,
     bootstrap_parameters,
     compare_methods,
+    compare_cancer_with_gor_slr,
     compare_with_ai_eiv,
     compare_with_rf,
     compare_with_rf_gor1,
@@ -63,6 +65,8 @@ from cervical_stats import (
 from cervical_stats.plotting import (
     plot_eta_sensitivity,
     plot_eta_sensitivity_with_shap,
+    plot_cancer_model_trends,
+    plot_cancer_vs_gor_slr,
     plot_global_rf_importance,
     plot_global_shap_attribution,
     plot_monte_carlo_benchmark,
@@ -1514,9 +1518,49 @@ def render_multivariate_cancer_lab() -> None:
     cv_folds = o3.slider(_t("reg_p_cv"), 3, 10, 5, 1, key="multi_cv")
 
     df_uci = _cached_uci_dataset(3)
+    all_predictors = available_cancer_predictors(df_uci, drop_high_missing=drop_miss)
+
+    feat_mode_labels = {
+        "all": _t("multi_mode_all"),
+        "one": _t("multi_mode_one"),
+        "two": _t("multi_mode_two"),
+        "custom": _t("multi_mode_custom"),
+    }
+    feat_mode = st.radio(
+        _t("multi_feat_mode_label"),
+        ["all", "one", "two", "custom"],
+        format_func=feat_mode_labels.__getitem__,
+        horizontal=True,
+        key="multi_feat_mode",
+    )
+
+    selected_features: Any = None
+    if feat_mode == "one":
+        idx_default = all_predictors.index("Hormonal Contraceptives (years)") if "Hormonal Contraceptives (years)" in all_predictors else 0
+        x1 = st.selectbox(_t("multi_pick_x1"), all_predictors, index=idx_default, key="multi_x1_only")
+        selected_features = [x1]
+    elif feat_mode == "two":
+        p_c1, p_c2 = st.columns(2)
+        idx1 = all_predictors.index("Num of pregnancies") if "Num of pregnancies" in all_predictors else 0
+        idx2 = all_predictors.index("Hormonal Contraceptives (years)") if "Hormonal Contraceptives (years)" in all_predictors else min(1, len(all_predictors) - 1)
+        x1 = p_c1.selectbox(_t("multi_pick_x1"), all_predictors, index=idx1, key="multi_x1_pair")
+        x2 = p_c2.selectbox(_t("multi_pick_x2"), all_predictors, index=idx2, key="multi_x2_pair")
+        if x1 == x2:
+            st.warning(_t("multi_diff_vars"))
+            return
+        selected_features = [x1, x2]
+    elif feat_mode == "custom":
+        default_custom = [c for c in ("Age", "Num of pregnancies", "Hormonal Contraceptives (years)") if c in all_predictors]
+        chosen = st.multiselect(_t("multi_pick_multi"), all_predictors, default=default_custom, key="multi_custom_feats")
+        if not chosen:
+            st.warning(_t("multi_need_one"))
+            return
+        selected_features = chosen
+
     report = fit_multivariate_cancer_models(
         df_uci,
         target_col=target_col,
+        selected_features=selected_features,
         drop_high_missing=drop_miss,
         l2_reg=l2_reg,
         class_balanced=balanced,
@@ -1535,15 +1579,25 @@ def render_multivariate_cancer_lab() -> None:
     )
 
     st.markdown(_t("multi_eq_header"))
-    st.latex(
-        r"P(Y = 1 \mid \mathbf{X}) = \frac{1}{1 + \exp\!\bigl(-(\beta_0 + \beta_1 X_1 + \beta_2 X_2 + \dots + \beta_p X_p)\bigr)}"
-    )
-    eq_c1, eq_c2 = st.columns([1.4, 1.0])
-    top_k = eq_c1.slider(_t("multi_eq_topk"), 4, min(15, report.n_features), min(8, report.n_features), 1, key="multi_topk")
-    use_std = eq_c2.checkbox(_t("multi_eq_std_chk"), value=False, key="multi_std_chk")
-    st.success(f"`{report.equation.format_equation(top_k=top_k, standardized=use_std)}`")
-    with st.expander(_t("multi_eq_full_exp"), expanded=False):
-        st.code(report.equation.format_equation(top_k=None, standardized=use_std), language="text")
+    if report.n_features == 1:
+        st.latex(r"P(Y = 1 \mid X_1) = \frac{1}{1 + \exp\!\bigl(-(\beta_0 + \beta_1 X_1)\bigr)}")
+    elif report.n_features == 2:
+        st.latex(r"P(Y = 1 \mid X_1, X_2) = \frac{1}{1 + \exp\!\bigl(-(\beta_0 + \beta_1 X_1 + \beta_2 X_2)\bigr)}")
+    else:
+        st.latex(
+            r"P(Y = 1 \mid \mathbf{X}) = \frac{1}{1 + \exp\!\bigl(-(\beta_0 + \beta_1 X_1 + \beta_2 X_2 + \dots + \beta_p X_p)\bigr)}"
+        )
+
+    if report.n_features > 4:
+        eq_c1, eq_c2 = st.columns([1.4, 1.0])
+        top_k = eq_c1.slider(_t("multi_eq_topk"), 4, min(15, report.n_features), min(8, report.n_features), 1, key="multi_topk")
+        use_std = eq_c2.checkbox(_t("multi_eq_std_chk"), value=False, key="multi_std_chk")
+        st.success(f"`{report.equation.format_equation(top_k=top_k, standardized=use_std)}`")
+        with st.expander(_t("multi_eq_full_exp"), expanded=False):
+            st.code(report.equation.format_equation(top_k=None, standardized=use_std), language="text")
+    else:
+        use_std = st.checkbox(_t("multi_eq_std_chk"), value=False, key="multi_std_chk")
+        st.success(f"`{report.equation.format_equation(top_k=None, standardized=use_std)}`")
 
     st.markdown(_t("multi_comp_header"))
     st.dataframe(report.metrics_table.style.format("{:.4f}"), width="stretch")
@@ -1597,19 +1651,102 @@ def render_multivariate_cancer_lab() -> None:
         key="multi_dl_png",
     )
 
+    # Comparación directa con SLR, GOR2, GOR1 y AI-EIV + demostración de cuál es mejor y por qué
+    st.markdown("---")
+    st.markdown(_t("multi_vs_gor_header"))
+    vc1, vc2 = st.columns([1.4, 1.0])
+    biv_candidates = list(report.coefficients_df["feature"])
+    biv_x = vc1.selectbox(
+        _t("multi_vs_gor_xcol"),
+        biv_candidates,
+        index=0,
+        key=f"multi_vs_gor_x_{feat_mode}_{report.n_features}",
+    )
+    biv_eta = float(
+        vc2.number_input(_t("multi_vs_gor_eta"), 0.05, 50.0, 1.0, 0.25, key="multi_vs_gor_eta")
+    )
+    cmp_gor = compare_cancer_with_gor_slr(
+        df_uci,
+        report=report,
+        bivariate_x_col=biv_x,
+        eta=biv_eta,
+        cv_folds=cv_folds,
+        seed=seed,
+        lang=lang,
+    )
+    st.success(cmp_gor.verdict_title)
+    st.dataframe(
+        cmp_gor.comparison_table.style.format(
+            {
+                "CV_ROC_AUC": "{:.4f}",
+                "CV_PR_AUC": "{:.4f}",
+                "ROC_AUC": "{:.4f}",
+                "PR_AUC": "{:.4f}",
+                "Brier": "{:.4f}",
+                "RMSE_raw": "{:.4f}",
+                "Out_of_01_pct": "{:.1f}%",
+            }
+        ),
+        width="stretch",
+    )
+    fig_vs = plot_cancer_vs_gor_slr(cmp_gor, lang=lang)
+    st.pyplot(fig_vs)
+    png_vs = _fig_to_png_bytes(fig_vs)
+    plt.close(fig_vs)
+
+    st.markdown(_t("multi_trends_header"))
+    fig_tr = plot_cancer_model_trends(cmp_gor, lang=lang)
+    st.pyplot(fig_tr)
+    png_tr = _fig_to_png_bytes(fig_tr)
+    plt.close(fig_tr)
+
+    with st.container(border=True):
+        st.markdown(cmp_gor.justification_markdown)
+
+    vd1, vd2, vd3, vd4 = st.columns(4)
+    vd1.download_button(
+        _t("multi_vs_gor_dl_csv"),
+        cmp_gor.comparison_table.to_csv(float_format="%.4f").encode("utf-8"),
+        file_name=f"cancer_vs_gor_slr_{target_col}_{report.n_features}vars.csv",
+        mime="text/csv",
+        key="multi_vs_gor_dl_csv",
+    )
+    vd2.download_button(
+        _t("multi_vs_gor_dl_md"),
+        cmp_gor.markdown_report.encode("utf-8"),
+        file_name=f"demostracion_mejor_modelo_{target_col}_{report.n_features}vars.md",
+        mime="text/markdown",
+        key="multi_vs_gor_dl_md",
+    )
+    vd3.download_button(
+        _t("multi_vs_gor_dl_png"),
+        png_vs,
+        file_name=f"cancer_vs_gor_slr_{target_col}_{report.n_features}vars.png",
+        mime="image/png",
+        key="multi_vs_gor_dl_png",
+    )
+    vd4.download_button(
+        _t("multi_trends_dl_png"),
+        png_tr,
+        file_name=f"tendencias_modelos_{target_col}_{report.n_features}vars.png",
+        mime="image/png",
+        key="multi_trends_dl_png",
+    )
+
     # Calculadora clínica multivariable
     st.markdown(_t("multi_calc_header"))
     with st.container(border=True):
         top_feats = list(report.coefficients_df["feature"].head(6))
         patient_vals = dict(report.medians_map)
-        in_cols = st.columns(3)
+        n_cols_calc = max(1, min(3, len(top_feats)))
+        in_cols = st.columns(n_cols_calc)
         for idx, feat in enumerate(top_feats):
             default_v = float(report.medians_map.get(feat, 0.0))
             col_vals = pd.to_numeric(df_uci[feat], errors="coerce").dropna()
             min_v = float(col_vals.min()) if len(col_vals) else 0.0
             max_v = float(col_vals.max()) if len(col_vals) else 100.0
             is_bin = len(col_vals.unique()) <= 2 and min_v >= 0.0 and max_v <= 1.0
-            with in_cols[idx % 3]:
+            with in_cols[idx % n_cols_calc]:
                 if is_bin:
                     patient_vals[feat] = float(
                         st.selectbox(feat, [0, 1], index=int(round(default_v)), key=f"mcalc_{target_col}_{feat}")
