@@ -271,7 +271,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "2. **Pérdida ortogonal redescendiente (Cauchy-EIV):** a diferencia del error cuadrático $L_2$ usado por SLR/GOR2/GOR1 (punto de ruptura 0 %), "
             "la función no convexa de Cauchy atenúa automáticamente *outliers* de alto apalancamiento en $X$ e $Y$:\n"
             "3. **Optimización por IA + CV interna:** **Evolución Diferencial (metaheurística poblacional) + refinamiento Adam** (o **Red Neuronal Lineal con Adam**) "
-            "explora globalmente la superficie no convexa y selecciona $(\\hat{\\eta}_{\\text{IA}}, \\delta, \\gamma)$ por validación cruzada interna sin adivinar $\\eta$."
+            "explora globalmente la superficie no convexa y selecciona $(\\hat{\\eta}_{\\text{IA}}, c \\equiv \\delta, \\gamma)$ por validación cruzada interna sin adivinar $\\eta$."
         ),
         "ai_scenario_label": "Escenario de prueba (1 X continua, 1 Y continua)",
         "ai_optimizer_label": "Motor de optimización IA",
@@ -783,7 +783,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
             "2. **Redescending orthogonal loss (Cauchy-EIV):** unlike $L_2$ squared error in SLR/GOR2/GOR1 (0% breakdown point), "
             "the non-convex Cauchy loss automatically rejects high-leverage outliers in both $X$ and $Y$:\n"
             "3. **AI Optimization + internal CV:** **Differential Evolution (population metaheuristic) + Adam refinement** (or **Linear Neural Network + Adam**) "
-            "globally searches the non-convex surface and selects $(\\hat{\\eta}_{\\text{AI}}, \\delta, \\gamma)$ via internal CV without guessing $\\eta$."
+            "globally searches the non-convex surface and selects $(\\hat{\\eta}_{\\text{AI}}, c \\equiv \\delta, \\gamma)$ via internal CV without guessing $\\eta$."
         ),
         "ai_scenario_label": "Test scenario (1 continuous X, 1 continuous Y)",
         "ai_optimizer_label": "AI optimization engine",

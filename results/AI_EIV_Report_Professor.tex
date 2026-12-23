@@ -1,0 +1,266 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage[margin=1.85cm,top=2.0cm,bottom=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+
+% Academic color palette
+\definecolor{Navy}{HTML}{1B365D}
+\definecolor{Accent}{HTML}{C2185B}
+\definecolor{SoftBg}{HTML}{F4F6FA}
+\definecolor{SoftGreen}{HTML}{EBF7EE}
+\definecolor{BorderGray}{HTML}{CBD5E1}
+\definecolor{TextGray}{HTML}{475569}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=Navy,
+    urlcolor=Navy,
+    pdftitle={Technical Report: Independent AI-EIV Method vs SLR, GOR2, and GOR1},
+    pdfauthor={Intelligent Systems}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{TextGray}Intelligent Systems --- Measurement-Error Regression Lab}
+\fancyhead[R]{\small\color{TextGray}AI-EIV vs SLR / GOR2 / GOR1}
+\fancyfoot[C]{\small\color{TextGray}Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{font=small,labelfont={bf,color=Navy}}
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=3pt,topsep=4pt}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\newcommand{\callout}[2]{%
+\par\medskip\noindent
+\fcolorbox{BorderGray}{#1}{%
+\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+#2
+\end{minipage}}%
+\par\medskip
+}
+
+\begin{document}
+
+% ==================== HEADER ====================
+\begin{center}
+    {\LARGE\bfseries\color{Navy} Independent AI-Based Method for Errors-in-Variables Regression: \texttt{AI-EIV} ($Y = M_{\mathrm{AI}}X + C_{\mathrm{AI}}$)}\\[6pt]
+    {\large\color{TextGray} Mathematical Formulation, Experimental Comparison Against SLR, GOR2, and GOR1, and Results Analysis}\\[6pt]
+    {\small\color{TextGray} Course: Intelligent Systems \quad|\quad Scenario: Manual ($X$) vs.\ Auto-Segmented ($Y$) Cervical Nuclear Area ($\mu\mathrm{m}^2$)}
+\end{center}
+
+\vspace{2pt}
+\noindent\rule{\linewidth}{0.8pt}
+
+% ==================== 1. EXECUTIVE SUMMARY ====================
+\section*{\color{Navy}1. Executive Summary}
+
+In scientific and clinical measurement problems where \textbf{both the independent variable $X$ and the dependent variable $Y$ contain measurement error} (\textit{Errors-in-Variables}, EIV), classical linear estimators suffer from structural weaknesses: \textbf{SLR} ignores error in $X$ and induces attenuation bias on the slope, while \textbf{GOR2} (Deming regression) and \textbf{GOR1} (Das et al., 2018) rely on quadratic $L_2$ loss (0\,\% breakdown point against outliers) and require the user to know the true error-variance ratio $\eta = \sigma_y^2 / \sigma_x^2$ in advance.
+
+To overcome these limitations, we formulated \textbf{\texttt{AI-EIV}}, a \textbf{100\,\% independent 4th method} (it does not use any closed-form equation from SLR, GOR2, or GOR1) that directly learns $(M_{\mathrm{AI}}, C_{\mathrm{AI}})$ to output an explicit, interpretable linear equation $Y = M_{\mathrm{AI}} X + C_{\mathrm{AI}}$.
+
+\callout{SoftGreen}{%
+\textbf{\color{Navy}Key finding (Scenario 3: 8\,\% outlier contamination in both $X$ and $Y$, $n = 120$, $\eta = 1.00$):}\\
+Against the ground-truth line $Y = 1.0500\,X + 5.0000$, \textbf{\texttt{AI-EIV}} achieves the best structural recovery with $\mathrm{RMSE}_{\text{true\_line}} = \mathbf{1.3695}$ and a slope bias of only $+0.0268$, reducing the structural line error by \textbf{75.2\,\% vs.\ GOR1} ($5.5236$), \textbf{76.2\,\% vs.\ SLR} ($5.7535$), and \textbf{88.2\,\% vs.\ GOR2} ($11.6110$).%
+}
+
+% ==================== 2. WHY AI-EIV IS BETTER ====================
+\section*{\color{Navy}2. Why \texttt{AI-EIV} Outperforms SLR, GOR2, and GOR1}
+
+Table~\ref{tab:why} summarizes the structural differences across all four methods and explains why \texttt{AI-EIV} remains accurate under realistic measurement conditions where classical estimators degrade.
+
+\begin{table}[H]
+\centering
+\caption{Structural comparison between classical methods (SLR, GOR2, GOR1) and the proposed \texttt{AI-EIV} method.}
+\label{tab:why}
+\renewcommand{\arraystretch}{1.15}
+\footnotesize
+\begin{tabularx}{\linewidth}{>{\bfseries\raggedright\arraybackslash}p{3.1cm} L L L >{\columncolor{SoftGreen}}L}
+\toprule
+\color{Navy}Criterion & \color{Navy}\textbf{SLR (OLS)} & \color{Navy}\textbf{GOR2 (Deming)} & \color{Navy}\textbf{GOR1 (Das et al.)} & \color{Navy}\textbf{AI-EIV (AI Method)} \\
+\midrule
+Errors in both axes ($X$ and $Y$) &
+No (assumes exact $X$ $\Rightarrow$ attenuation bias). &
+Yes (orthogonal $L_2$ distance). &
+Yes (projection onto GOR2 + SLR). &
+\textbf{Yes}, weighted orthogonal distance $d_i(M,C)$. \\
+Outlier resistance (breakdown point) &
+\textbf{0\,\%} (quadratic $L_2$ loss). &
+\textbf{0\,\%} (quadratic sample moments $S_x^2, S_y^2, S_{xy}$). &
+\textbf{0\,\%} (inherits quadratic sensitivity). &
+\textbf{High}: Median/MAD scaling + redescending Cauchy loss. \\
+Requires guessing $\eta = \sigma_y^2/\sigma_x^2$? &
+Not applicable ($\sigma_x = 0$). &
+\textbf{Yes} (misspecified $\eta$ biases the slope). &
+\textbf{Yes} (depends on assumed $\eta$). &
+\textbf{No}: learns $(\hat{\eta}_{\mathrm{AI}}, c, \gamma)$ via internal cross-validation. \\
+Stability under high noise &
+Attenuates slope toward $0$. &
+Unstable / collapses at low correlation. &
+Intermediate balance without outliers. &
+\textbf{Very high}: hybrid $\gamma$ term stabilizes the slope. \\
+Algorithmic independence &
+Classical closed-form formula. &
+Classical closed-form formula. &
+Built directly on GOR2 and SLR. &
+\textbf{100\,\% independent} (Differential Evolution + Adam). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== 3. MATHEMATICAL FORMULATION ====================
+\section*{\color{Navy}3. Step-by-Step Mathematical Formulation of \texttt{AI-EIV}}
+
+The formulation was designed to produce an explicit linear model $Y = M_{\mathrm{AI}} X + C_{\mathrm{AI}}$ while simultaneously solving three core challenges: \textbf{scale invariance}, \textbf{measurement error in both axes}, and \textbf{outlier contamination}. The formula is constructed in four stages:
+
+\begin{enumerate}
+    \item \textbf{Robust standardization (Median and MAD):} Prior to optimization, $X$ and $Y$ are mapped to a dimensionless, outlier-resistant scale using the median and normalized Median Absolute Deviation ($\mathrm{MAD}$):
+    \[
+        X_z = \frac{X - \mathrm{med}(X)}{1.4826 \cdot \mathrm{MAD}(X)}, \qquad
+        Y_z = \frac{Y - \mathrm{med}(Y)}{1.4826 \cdot \mathrm{MAD}(Y)}.
+    \]
+    This guarantees scale invariance and prevents extreme outliers from shifting the centroid or dispersion. After fitting $(m_z, c_z)$ in standardized space, parameters are mapped back to the original units as $Y = M_{\mathrm{AI}} X + C_{\mathrm{AI}}$.
+
+    \item \textbf{Weighted orthogonal distance $d_i(M, C)$ (\textit{Errors-in-Variables} geometry):} Unlike SLR (which minimizes only vertical residuals $Y_i - MX_i - C$), each observation $(X_i, Y_i)$ is evaluated by its weighted perpendicular distance to the candidate line:
+    \[
+        d_i(M, C) = \frac{Y_i - (M X_i + C)}{\sqrt{\hat{\eta}_{\mathrm{AI}} + M^2}}.
+    \]
+    When $\hat{\eta}_{\mathrm{AI}} = 1$, this reduces to the exact Euclidean perpendicular distance $\frac{|Y_i - MX_i - C|}{\sqrt{1+M^2}}$. Incorporating $\hat{\eta}_{\mathrm{AI}}$ corrects error in both axes and eliminates attenuation bias.
+
+    \item \textbf{Redescending Cauchy loss $\rho_c(d)$ (automatic outlier rejection):} Instead of squaring $d_i$ ($d_i^2$, as in SLR/GOR2/GOR1), we apply the non-convex Cauchy loss function:
+    \[
+        \rho_c(d) = \frac{c^2}{2}\,\ln\!\left(1 + \frac{d^2}{c^2}\right), \qquad
+        \psi_c(d) = \frac{\partial \rho_c(d)}{\partial d} = \frac{d}{1 + (d/c)^2}.
+    \]
+    \begin{itemize}
+        \item \textit{For normal inliers ($|d| \ll c$):} since $\ln(1+u) \approx u$, we obtain $\rho_c(d) \approx \frac{1}{2}d^2$, behaving nearly identically to least squares on clean Gaussian data without sacrificing statistical efficiency.
+        \item \textit{For severe outliers ($|d| \gg c$):} the influence function satisfies $\psi_c(d) \to 0$ as $|d| \to \infty$. Because the gradient \textbf{redescends toward zero}, high-leverage outliers in either $X$ or $Y$ exert vanishing pull on the fitted line and are automatically rejected.
+    \end{itemize}
+
+    \item \textbf{Hybrid objective function and AI optimization:} Combining the robust orthogonal loss with a vertical predictive regularization term weighted by $\gamma \ge 0$ yields:
+    \begin{align*}
+        (M_{\mathrm{AI}}, C_{\mathrm{AI}}) &= \arg\min_{M, C}\;
+        \underbrace{\frac{1}{n}\sum_{i=1}^{n}\rho_c\!\bigl(d_i(M, C)\bigr)}_{\text{Robust orthogonal EIV fit}}
+        + \gamma\,\underbrace{\frac{1}{n}\sum_{i=1}^{n}\rho_c\!\bigl(Y_i - M X_i - C\bigr)}_{\text{Vertical predictive stability}}, \\
+        &\Longrightarrow\; Y = M_{\mathrm{AI}} X + C_{\mathrm{AI}}.
+    \end{align*}
+    Because this loss surface is \textbf{non-convex} and admits no closed-form algebraic solution, $(M_{\mathrm{AI}}, C_{\mathrm{AI}})$ is learned via a three-stage AI engine:
+    \begin{itemize}
+        \item \textbf{Internal $k$-fold Cross-Validation:} inspects robust Spearman correlation and tail heaviness ($q_{95}/\mathrm{MAD}$) to automatically select $(\hat{\eta}_{\mathrm{AI}}, c, \gamma)$ without requiring the user to guess $\eta$.
+        \item \textbf{Differential Evolution (\texttt{DE/rand/1/bin}):} population-based metaheuristic that searches the non-convex parameter space globally to avoid local minima.
+        \item \textbf{Adam Refinement:} adaptive gradient optimizer initialized from the best evolutionary candidate to converge accurately using the exact analytical gradient.
+    \end{itemize}
+\end{enumerate}
+
+% ==================== 4. EXPERIMENTAL RESULTS ====================
+\section*{\color{Navy}4. Controlled Experiment and Comparison of All 4 Equations}
+
+\textbf{Experimental configuration:} Scenario 3 (\textit{Outlier contamination: 8\,\% in $X$ and $Y$}), sample size $n = 120$ (110 inliers and 10 severe outliers across both axes), true and assumed variance ratio $\eta = 1.00$, random seed $42$, AI optimization engine \textit{Differential Evolution + Adam Refinement}.
+
+\callout{SoftBg}{%
+\textbf{\color{Navy}Direct comparison of all 4 linear equations $Y = MX + C$:}
+\begin{itemize}
+    \item \textbf{Ground truth:} $Y = 1.0500\,X + 5.0000$ \quad ($\text{true }\eta = 1.00$, $\text{assumed }\eta = 1.00$)
+    \item \textbf{SLR:} $Y = 0.9826\,X + 8.0128$ \quad $\cdot$ $\mathrm{RMSE}_{\text{true\_line}} = 5.7535$ $\cdot$ $|\Delta M| = 0.0674$ $\cdot$ $\mathrm{CV\_RMSE} = 32.6410$
+    \item \textbf{GOR2:} $Y = 1.2765\,X - 27.1341$ \quad $\cdot$ $\mathrm{RMSE}_{\text{true\_line}} = 11.6110$ $\cdot$ $|\Delta M| = 0.2265$ $\cdot$ $\mathrm{CV\_RMSE} = 35.7562$
+    \item \textbf{GOR1:} $Y = 1.0944\,X - 5.3544$ \quad $\cdot$ $\mathrm{RMSE}_{\text{true\_line}} = 5.5236$ $\cdot$ $|\Delta M| = 0.0444$ $\cdot$ $\mathrm{CV\_RMSE} = 33.0666$
+    \item \textbf{\color{Accent}AI-EIV (Winner):} $\mathbf{Y = 1.0768\,X + 1.2052}$ \quad $\cdot$ $\mathbf{\mathrm{RMSE}_{\text{true\_line}} = 1.3695}$ $\cdot$ $\mathbf{|\Delta M| = 0.0268}$ $\cdot$ $\mathrm{CV\_RMSE} = 32.7979$
+\end{itemize}
+\smallskip
+{\footnotesize\color{TextGray}\textit{Internally learned \texttt{AI-EIV} hyperparameters (independent of SLR/GOR2/GOR1):} $\hat{\eta}_{\mathrm{AI}} = 1.593$, $c_{\mathrm{Cauchy}} = 0.350$, $\gamma = 0.00$.}%
+}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{ai_eiv_figure_en.png}
+    \caption{\textbf{(A)} Fitted linear equations against the ground-truth line (black dotted), displaying the 110 inliers (gray dots) and 10 severe outliers (red crosses). The \texttt{AI-EIV} line (magenta) closely tracks the true relationship, whereas GOR2 (red) diverges sharply and SLR (blue) underestimates the slope. \textbf{(B)} Convergence curve of the robust Cauchy-EIV orthogonal loss across Differential Evolution generations and subsequent Adam refinement steps.}
+    \label{fig:ai_eiv}
+\end{figure}
+
+% ==================== 5. COMPLETE METRICS & ANALYSIS ====================
+\section*{\color{Navy}5. Complete Metrics Table and Comparative Analysis}
+
+Table~\ref{tab:metrics} reports all thirteen metrics evaluated on the contaminated dataset ($\eta = 1.00$), and Table~\ref{tab:verdict} summarizes the comparative verdict by model.
+
+\begin{table}[H]
+\centering
+\caption{Full benchmark metrics for Scenario 3 ($n = 120$, 8\,\% outliers in $X$ and $Y$, $\eta = 1$). Bold values highlight the best structural recovery and robust error performance.}
+\label{tab:metrics}
+\renewcommand{\arraystretch}{1.05}
+\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+\color{Navy}\textbf{Metric} & \color{Navy}\textbf{SLR} & \color{Navy}\textbf{GOR2} & \color{Navy}\textbf{GOR1} & \color{Navy}\textbf{AI-EIV} \\
+\midrule
+Slope ($M$, true $= 1.0500$)               & $0.9826$  & $1.2765$   & $1.0944$   & $\mathbf{1.0768}$ \\
+Intercept ($C$, true $= 5.0000$)           & $8.0128$  & $-27.1341$ & $-5.3544$  & $\mathbf{1.2052}$ \\
+Slope bias ($\Delta M$)                    & $-0.0674$ & $+0.2265$  & $+0.0444$  & $\mathbf{+0.0268}$ \\
+Intercept bias ($\Delta C$)                & $+3.0128$ & $-32.1341$ & $-10.3544$ & $-3.7948$ \\
+\rowcolor{SoftGreen}
+\textbf{$\mathrm{RMSE}_{\text{true\_line}}$ (error vs.\ true line)} & $5.7535$ & $11.6110$ & $5.5236$ & $\mathbf{1.3695}$ \\
+$\mathrm{RMSE}_{\text{vs\_y\_true}}$       & $17.3860$ & $21.5606$  & $17.9971$  & $17.7175$ \\
+RMSE (on observed $Y$ incl.\ outliers)     & $32.0235$ & $34.5851$  & $32.4065$  & $32.6033$ \\
+\rowcolor{SoftGreen}
+\textbf{MAE (Mean Absolute Error)}         & $19.0217$ & $21.9486$  & $18.9983$  & $\mathbf{18.5810}$ \\
+Correlation $R_{xy}$                       & $0.8065$  & $0.8065$   & $0.8065$   & $0.8065$ \\
+$R^2$                                      & $0.6504$  & $0.5923$   & $0.6420$   & $0.6377$ \\
+$\mathrm{CV\_RMSE}$ (5-fold CV)            & $32.6410$ & $35.7562$  & $33.0666$  & $32.7979$ \\
+\rowcolor{SoftGreen}
+\textbf{$\mathrm{CV\_MAE}$ (5-fold CV)}    & $19.6976$ & $23.0523$  & $19.6920$  & $\mathbf{18.7954}$ \\
+$\mathrm{CV\_R^2}$ (5-fold CV)             & $0.6368$  & $0.5642$   & $0.6273$   & $0.6333$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{\color{Navy}Interpreting raw RMSE vs.\ $\mathrm{RMSE}_{\text{true\_line}}$ and MAE:}
+By algebraic definition, SLR minimizes squared residuals on observed $Y$ \textit{including the 10 outliers}, yielding a marginally lower raw RMSE ($32.0235$ vs.\ $32.6033$) at the cost of pulling the estimated slope downward ($0.9826$ vs.\ $1.0500$). When evaluated on scientific fidelity—recovering the true underlying relationship ($\mathrm{RMSE}_{\text{true\_line}} = \mathbf{1.3695}$, $|\Delta M| = \mathbf{0.0268}$) and robust absolute error ($\mathrm{MAE} = \mathbf{18.5810}$, $\mathrm{CV\_MAE} = \mathbf{18.7954}$)—\textbf{\texttt{AI-EIV} decisively outperforms all three classical methods}.
+
+\begin{table}[H]
+\centering
+\caption{Executive summary of the comparative analysis by model.}
+\label{tab:verdict}
+\renewcommand{\arraystretch}{1.08}
+\footnotesize
+\begin{tabularx}{\linewidth}{>{\bfseries}l c c L L L}
+\toprule
+\color{Navy}Model & \color{Navy}\textbf{CV\_RMSE} & \color{Navy}\textbf{$R^2$ (CV)} & \color{Navy}\textbf{Error in $X$ (EIV)} & \color{Navy}\textbf{Stability} & \color{Navy}\textbf{Verdict} \\
+\midrule
+SLR    & $32.6410$ & $0.6368$ & Uncorrected (attenuation) & Very high & Best raw predictive fit \\
+GOR2   & $35.7562$ & $0.5642$ & Full EIV correction       & Medium ($\eta$- and outlier-sensitive) & Pure orthogonal EIV \\
+GOR1   & $33.0666$ & $0.6273$ & Robust EIV projection     & Very high & Classical EIV compromise \\
+\rowcolor{SoftGreen}
+AI-EIV & $32.7979$ & $0.6333$ & Robust AI (Cauchy-EIV + CV) & Very high (outlier-resistant) & \textbf{Best AI Equation ($Y=MX+C$)} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== 6. COMPLEMENTARY NOTE ====================
+\vspace{-4pt}
+\section*{\color{Navy}6. Complementary Note: UCI Clinical Comparison (\texttt{GOR1}, \texttt{RF}, and \texttt{RF-GOR1})}
+{\small
+In the complementary laboratory section (real clinical variable pairs from the UCI dataset exploring non-linear modeling and exact \textit{TreeSHAP} explainability), three additional models were compared:
+
+\begin{itemize}[itemsep=1pt,topsep=2pt]
+    \item \textbf{GOR1 (linear structural/predictive balance):} Slope $= 0.0962$, Intercept $= -0.3070$, $\mathrm{RMSE} = 1.2093$, $\mathrm{CV\_RMSE} = 1.2126$, $\mathrm{CV\_R^2} = 0.2973$, CV--Train gap $= +0.0033$. High stability for linear EIV relationships, but depends on $\eta = 1$ and cannot capture non-linearities.
+    \item \textbf{Standard Random Forest (\texttt{RF} --- CV overfitting):} Achieves lower training error ($\mathrm{RMSE} = 1.1935$), but degrades out-of-sample ($\mathrm{CV\_RMSE} = 1.2323$, $\mathrm{CV\_R^2} = 0.2743$, CV--Train gap $= +0.0388$, $\mathrm{RMSE\ vs\ GOR1} = 0.2406$). Provides \textit{TreeSHAP} attribution ($\mathrm{mean}\,|\mathrm{SHAP}| = 0.6505$), yet overfits observed $X$.
+    \item \textbf{Hybrid \texttt{RF-GOR1} ($\alpha = 0.50$, $\mathrm{RF} \approx \mathrm{GOR1}$ approximation):} Effective slope $= 0.0949$, Intercept $= -0.2348$, $\mathrm{RMSE} = 1.1989$, $\mathrm{CV\_RMSE} = 1.2148$, $\mathrm{CV\_R^2} = 0.2947$. Reduces $L_2$ distance to GOR1 by \textbf{42.6\,\%} ($0.1381$ vs.\ $0.2406$) and corrects standard RF overfitting (improving $\mathrm{CV\_RMSE}$ from $1.2323$ to $1.2148$), combining EIV robustness with \textit{TreeSHAP} explainability.
+\end{itemize}
+}
+
+\end{document}

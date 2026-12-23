@@ -1301,20 +1301,213 @@ def render_regression_lab() -> None:
         st.caption(f"[{_t('topic_video_farall_link')}]({RECOMMENDED_CHANNEL_URL})")
 
 
+def _render_ai_eiv_walkthrough(lang: str) -> None:
+    """Renderiza el desarrollo matemático paso a paso de AI-EIV con datos de ejemplo (sin programación)."""
+    is_en = lang == "en"
+    tag = r"\mathrm{AI}" if is_en else r"\mathrm{IA}"
+    exp_title = (
+        "🧮 Step-by-Step Mathematical Walkthrough with Example Dataset (No Code)"
+        if is_en
+        else "🧮 Desarrollo Matemático Paso a Paso con Datos de Ejemplo (Sin Programación)"
+    )
+
+    with st.expander(exp_title, expanded=False):
+        st.info(
+            "Illustrative didactic example (synthetic 8-observation dataset) showing the complete mathematical "
+            "derivation of AI-EIV without code. Reproducible experimental benchmarks with controlled noise, "
+            "outliers, and Monte Carlo validation are executed interactively below."
+            if is_en
+            else "Ejemplo didáctico ilustrativo (conjunto sintético de 8 observaciones) que muestra el desarrollo "
+            "matemático completo de AI-EIV sin programación. Las comparaciones experimentales reproducibles con ruido, "
+            "outliers y validación Monte Carlo se ejecutan interactivamente más abajo."
+        )
+
+        # 1. Dataset experimental ilustrativo + tabla estandarizada
+        st.markdown(
+            "#### 1. Example Dataset & Robust Standardization (Median / MAD)"
+            if is_en
+            else "#### 1. Dataset de Ejemplo y Estandarización Robusta (Mediana / MAD)"
+        )
+        st.markdown(
+            "Synthetic example relating study hours ($X$) and exam score ($Y$), searching for $Y = M_{\\mathrm{AI}} X + C_{\\mathrm{AI}}$:"
+            if is_en
+            else "Ejemplo sintético que relaciona horas de estudio ($X$) y puntaje de examen ($Y$), buscando $Y = M_{\\mathrm{IA}} X + C_{\\mathrm{IA}}$:"
+        )
+
+        df_ex = pd.DataFrame(
+            {
+                "Obs.": [1, 2, 3, 4, 5, 6, 7, 8],
+                "X (hours)" if is_en else "X (horas)": [1, 2, 3, 4, 5, 6, 7, 8],
+                "Y (score)" if is_en else "Y (puntaje)": [5.1, 6.9, 9.2, 10.8, 13.1, 14.9, 17.2, 18.8],
+                "X'": [-1.1807, -0.8439, -0.5067, -0.1686, 0.1686, 0.5067, 0.8439, 1.1807],
+                "Y'": [-1.1554, -0.8511, -0.4636, -0.1939, 0.1939, 0.4974, 0.8851, 1.1554],
+            }
+        )
+        col_tbl, col_mad = st.columns([1.25, 1.15])
+        with col_tbl:
+            st.dataframe(df_ex, hide_index=True, width="stretch")
+        with col_mad:
+            st.markdown(
+                (
+                    "- $\\mathrm{Med}_X = (4 + 5)/2 = 4.5$, $\\mathrm{Med}_Y = (10.8 + 13.1)/2 = 11.95$\n"
+                    "- Absolute deviations of $X$: $3.5, 2.5, 1.5, 0.5, 0.5, 1.5, 2.5, 3.5 \\Rightarrow \\mathrm{MAD}_X = (1.5+2.5)/2 = 2$\n"
+                    "- Sorted abs. deviations of $Y$: $1.15, 1.15, 2.75, 2.95, 5.05, 5.25, 6.85, 6.85 \\Rightarrow \\mathrm{MAD}_Y = (2.95+5.05)/2 = 4$\n"
+                    "- Normalized scale $S = 1.4826 \\times \\mathrm{MAD}$:\n"
+                    "  $S_X = 1.4826 \\times 2 = 2.9652$, $\\;S_Y = 1.4826 \\times 4 = 5.9304$"
+                )
+                if is_en
+                else (
+                    "- $\\mathrm{Med}_X = (4 + 5)/2 = 4.5$, $\\mathrm{Med}_Y = (10.8 + 13.1)/2 = 11.95$\n"
+                    "- Desviaciones absolutas de $X$: $3.5, 2.5, 1.5, 0.5, 0.5, 1.5, 2.5, 3.5 \\Rightarrow \\mathrm{MAD}_X = (1.5+2.5)/2 = 2$\n"
+                    "- Desviaciones absolutas ordenadas de $Y$: $1.15, 1.15, 2.75, 2.95, 5.05, 5.25, 6.85, 6.85 \\Rightarrow \\mathrm{MAD}_Y = (2.95+5.05)/2 = 4$\n"
+                    "- Escala normalizada $S = 1.4826 \\times \\mathrm{MAD}$:\n"
+                    "  $S_X = 1.4826 \\times 2 = 2.9652$, $\\;S_Y = 1.4826 \\times 4 = 5.9304$"
+                )
+            )
+            st.latex(r"X' = \frac{X - 4.5}{2.9652}, \qquad Y' = \frac{Y - 11.95}{5.9304}")
+
+        # 2. Ecuación candidata, residuo ortogonal, pérdida de Cauchy y objetivo total
+        st.markdown(
+            "#### 2. Candidate Line, Orthogonal Residual, Cauchy Loss & Total Objective"
+            if is_en
+            else "#### 2. Ecuación Candidata, Residuo Ortogonal, Pérdida de Cauchy y Objetivo Total"
+        )
+        st.markdown(
+            "In standardized space we evaluate candidate lines $Y' = M X' + C$ — e.g., $(M, C) \\in \\{(0.50, 0.20), (0.80, 0.10), (1.00, 0.00), (1.20, 0.10), (1.50, 0.20)\\}$:"
+            if is_en
+            else "En el espacio estandarizado se evalúan rectas candidatas $Y' = M X' + C$ — p. ej. $(M, C) \\in \\{(0.50, 0.20), (0.80, 0.10), (1.00, 0.00), (1.20, 0.10), (1.50, 0.20)\\}$:"
+        )
+        st.latex(
+            rf"d_i(M, C) = \frac{{Y'_i - (M X'_i + C)}}{{\sqrt{{\hat{{\eta}}_{{{tag}}} + M^2}}}}, \qquad "
+            r"\rho_c(d) = \frac{c^2}{2}\ln\!\left(1 + \frac{d^2}{c^2}\right), \qquad "
+            r"r_i = Y'_i - M X'_i - C"
+        )
+        st.latex(
+            r"L_O = \frac{1}{n}\sum_{i=1}^{n}\rho_c(d_i), \qquad "
+            r"L_V = \frac{1}{n}\sum_{i=1}^{n}\rho_c(r_i), \qquad "
+            r"J(M, C) = L_O + \gamma L_V"
+        )
+        st.markdown(
+            (
+                "- **Worked example (Observation 4):** with $X'_4 = -0.1686$, $Y'_4 = -0.1939$, $M = 1$, $C = 0$, $\\hat{\\eta}_{\\mathrm{AI}} = 0.05$, and $c \\equiv \\delta = 1.5$:\n"
+                "  $d_4 = \\frac{-0.1939 - (-0.1686)}{\\sqrt{1.05}} \\approx -0.0247 \\;\\Longrightarrow\\; \\rho_{1.5}(-0.0247) \\approx 0.000305$.\n"
+                "- **Objective evaluation for a candidate:** for $(M, C) = (0.99376, 0.00843)$ with $\\hat{\\eta}_{\\mathrm{AI}} = 0.05$, $c = 1.5$, $\\gamma = 0.2$: "
+                "$L_O \\approx 0.00032804$, $L_V \\approx 0.00034035 \\;\\Longrightarrow\\; J = 0.00032804 + 0.2(0.00034035) = 0.00039611$."
+            )
+            if is_en
+            else (
+                "- **Ejemplo numérico (Observación 4):** con $X'_4 = -0.1686$, $Y'_4 = -0.1939$, $M = 1$, $C = 0$, $\\hat{\\eta}_{\\mathrm{IA}} = 0.05$ y $c \\equiv \\delta = 1.5$:\n"
+                "  $d_4 = \\frac{-0.1939 - (-0.1686)}{\\sqrt{1.05}} \\approx -0.0247 \\;\\Longrightarrow\\; \\rho_{1.5}(-0.0247) \\approx 0.000305$.\n"
+                "- **Evaluación del objetivo para un candidato:** para $(M, C) = (0.99376, 0.00843)$ con $\\hat{\\eta}_{\\mathrm{IA}} = 0.05$, $c = 1.5$, $\\gamma = 0.2$: "
+                "$L_O \\approx 0.00032804$, $L_V \\approx 0.00034035 \\;\\Longrightarrow\\; J = 0.00032804 + 0.2(0.00034035) = 0.00039611$."
+            )
+        )
+
+        # 3. Differential Evolution, Adam y Validación Cruzada Interna
+        st.markdown(
+            "#### 3. AI Optimization: Differential Evolution, Adam Refinement & Internal CV"
+            if is_en
+            else "#### 3. Optimización por IA: Evolución Diferencial, Refinamiento Adam y CV Interna"
+        )
+        c_de, c_adam = st.columns(2)
+        with c_de:
+            st.markdown(
+                "**Differential Evolution (`DE/rand/1/bin`):** each individual is $P_i = (M_i, C_i)$ and mutation creates a new candidate:"
+                if is_en
+                else "**Evolución Diferencial (`DE/rand/1/bin`):** cada individuo es $P_i = (M_i, C_i)$ y la mutación genera un nuevo candidato:"
+            )
+            st.latex(r"V_i = P_{r_1} + F\,(P_{r_2} - P_{r_3})")
+            st.markdown(
+                "Example with $P_{r_1}=(0.8, 0.1)$, $P_{r_2}=(1.0, 0.0)$, $P_{r_3}=(0.5, 0.2)$, $F=0.5$:\n"
+                "$V_i = (0.8, 0.1) + 0.5[(1.0, 0.0) - (0.5, 0.2)] = (1.05, 0.00) \\Rightarrow Y' = 1.05 X'$. "
+                "Selection keeps $V_i$ only if it lowers $J(M, C)$."
+                if is_en
+                else "Ejemplo con $P_{r_1}=(0.8, 0.1)$, $P_{r_2}=(1.0, 0.0)$, $P_{r_3}=(0.5, 0.2)$, $F=0.5$:\n"
+                "$V_i = (0.8, 0.1) + 0.5[(1.0, 0.0) - (0.5, 0.2)] = (1.05, 0.00) \\Rightarrow Y' = 1.05 X'$. "
+                "La selección conserva $V_i$ solo si reduce $J(M, C)$."
+            )
+        with c_adam:
+            st.markdown(
+                "**Adam Refinement:** refines $\\theta = (M, C)$ using analytical gradients $g_t = \\nabla_\\theta J(\\theta_t)$:"
+                if is_en
+                else "**Refinamiento Adam:** afina $\\theta = (M, C)$ usando los gradientes analíticos $g_t = \\nabla_\\theta J(\\theta_t)$:"
+            )
+            st.latex(
+                r"m_t = \beta_1 m_{t-1} + (1-\beta_1) g_t, \qquad v_t = \beta_2 v_{t-1} + (1-\beta_2) g_t^2"
+            )
+            st.latex(
+                r"\hat{m}_t = \frac{m_t}{1-\beta_1^t}, \quad \hat{v}_t = \frac{v_t}{1-\beta_2^t}, \quad "
+                r"\theta_{t+1} = \theta_t - \frac{\alpha\,\hat{m}_t}{\sqrt{\hat{v}_t} + \varepsilon}"
+            )
+            st.markdown(
+                "**Internal CV:** compares combinations of $(\\hat{\\eta}_{\\mathrm{AI}}, c, \\gamma)$ across internal train/validation folds and selects the best validation score."
+                if is_en
+                else "**Validación cruzada interna:** compara combinaciones de $(\\hat{\\eta}_{\\mathrm{IA}}, c, \\gamma)$ en particiones internas de entrenamiento/validación y selecciona la de menor error."
+            )
+
+        # 4. Transformación a unidades originales
+        st.markdown(
+            "#### 4. Back-Transformation to Original Units"
+            if is_en
+            else "#### 4. Transformación a Unidades Originales"
+        )
+        st.markdown(
+            "Assuming the illustrative standardized candidate $M_{\\mathrm{AI}} = 0.99376$ and $C_{\\mathrm{AI}} = 0.00843$:"
+            if is_en
+            else "Supóngase, como candidato ilustrativo estandarizado, $M_{\\mathrm{IA}} = 0.99376$ y $C_{\\mathrm{IA}} = 0.00843$:"
+        )
+        st.latex(
+            rf"M_{{\text{{orig}}}} = M_{{{tag}}} \cdot \frac{{S_Y}}{{S_X}} = 0.99376 \times \frac{{5.9304}}{{2.9652}} \approx 1.98752"
+        )
+        st.latex(
+            rf"C_{{\text{{orig}}}} = \mathrm{{Med}}_Y + S_Y\,C_{{{tag}}} - M_{{\text{{orig}}}}\,\mathrm{{Med}}_X"
+            r" = 11.95 + 5.9304(0.00843) - 1.98752(4.5) \approx 3.05615"
+        )
+        st.success(
+            "Illustrative equation in original units:  **Y = 1.98752·X + 3.05615**  (e.g., for X = 6 hours → Y ≈ 14.98127)"
+            if is_en
+            else "Ecuación ilustrativa en unidades originales:  **Y = 1.98752·X + 3.05615**  (p. ej., para X = 6 horas → Y ≈ 14.98127)"
+        )
+
+        # 5. Observaciones metodológicas y científicas
+        st.markdown(
+            "#### 5. Methodological & Scientific Notes"
+            if is_en
+            else "#### 5. Observaciones Metodológicas y Científicas"
+        )
+        st.markdown(
+            (
+                "- The 8-point dataset and values $\\hat{\\eta}_{\\mathrm{AI}} = 0.05$, $c = 1.5$, $\\gamma = 0.2$ are **didactic assumptions** used strictly to illustrate every arithmetic step.\n"
+                "- **Notation equivalence:** the scale parameter $\\delta$ in the formulation equals $c$ in the Cauchy loss $\\rho_c(d)$.\n"
+                "- **Independence of `AI-EIV`:** the linear structure $Y = MX + C$ is specified upfront, while the coefficients $(M, C)$ are learned solely by minimizing its own objective function (never using closed-form SLR, GOR1, or GOR2 formulas).\n"
+                "- **Empirical proof of superiority:** reproducible comparisons with controlled $X$/$Y$ noise, outliers, 5-fold cross-validation, optimizer convergence curves, and Monte Carlo sign tests are provided directly in the interactive lab below."
+            )
+            if is_en
+            else (
+                "- El conjunto de 8 observaciones y los valores $\\hat{\\eta}_{\\mathrm{IA}} = 0.05$, $c = 1.5$, $\\gamma = 0.2$ son **supuestos didácticos** utilizados únicamente para ilustrar cada cálculo paso a paso.\n"
+                "- **Equivalencia de notación:** el parámetro de escala $\\delta$ de la formulación corresponde exactamente a $c$ en la pérdida de Cauchy $\\rho_c(d)$.\n"
+                "- **Independencia de `AI-EIV`:** la estructura lineal $Y = MX + C$ se especifica de antemano; los coeficientes $(M, C)$ son aprendidos minimizando su propia función objetivo sin usar fórmulas cerradas de SLR, GOR1 ni GOR2.\n"
+                "- **Demostración empírica de superioridad:** las comparaciones reproducibles con ruido controlado en $X$ e $Y$, outliers, validación cruzada 5-fold, curvas de convergencia y pruebas Monte Carlo se ejecutan directamente en el laboratorio interactivo inferior."
+            )
+        )
+
+
 def _render_ai_eiv_mode(lang: str) -> None:
     """Modo dedicado al 4.º método independiente basado en IA: AI-EIV (Y = M_IA·X + C_IA)."""
     is_en = lang == "en"
+    tag = r"\mathrm{AI}" if is_en else r"\mathrm{IA}"
     with st.expander(_t("ai_math_exp"), expanded=True):
         st.markdown(_t("ai_math_intro"))
         st.markdown(_t("ai_math_steps"))
         st.latex(
-            r"d_i(M, C) = \frac{Y_i - (M X_i + C)}{\sqrt{\hat{\eta}_{\mathrm{IA}} + M^2}}, \qquad "
+            rf"d_i(M, C) = \frac{{Y_i - (M X_i + C)}}{{\sqrt{{\hat{{\eta}}_{{{tag}}} + M^2}}}}, \qquad "
             r"\rho_c(d) = \frac{c^2}{2}\ln\!\left(1 + \frac{d^2}{c^2}\right)"
         )
         st.latex(
-            r"(M_{\mathrm{IA}}, C_{\mathrm{IA}}) = \arg\min_{M, C}\; \frac{1}{n}\sum_{i=1}^{n}\rho_c\!\bigl(d_i(M, C)\bigr)"
-            r" + \gamma\,\frac{1}{n}\sum_{i=1}^{n}\rho_c\!\bigl(Y_i - MX_i - C\bigr) \;\Longrightarrow\; Y = M_{\mathrm{IA}} X + C_{\mathrm{IA}}"
+            rf"(M_{{{tag}}}, C_{{{tag}}}) = \arg\min_{{M, C}}\; \frac{{1}}{{n}}\sum_{{i=1}}^{{n}}\rho_c\!\bigl(d_i(M, C)\bigr)"
+            rf" + \gamma\,\frac{{1}}{{n}}\sum_{{i=1}}^{{n}}\rho_c\!\bigl(Y_i - MX_i - C\bigr) \;\Longrightarrow\; Y = M_{{{tag}}} X + C_{{{tag}}}"
         )
+    _render_ai_eiv_walkthrough(lang)
 
     sc_keys = list(SCENARIO_SPECS.keys())
     sc_labels = {k: SCENARIO_SPECS[k]["name_en" if is_en else "name_es"] for k in sc_keys}
