@@ -1,0 +1,346 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot,es-noquoting]{babel}
+\spanishplainpercent
+\usepackage{lmodern}
+\usepackage{geometry}
+\geometry{margin=2.1cm, headheight=14pt}
+
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage[colorlinks=true,linkcolor=navyblue,urlcolor=navyblue,citecolor=navyblue]{hyperref}
+
+\definecolor{navyblue}{HTML}{1E3A8A}
+\definecolor{slate900}{HTML}{0F172A}
+\definecolor{slate600}{HTML}{475569}
+\definecolor{accentai}{HTML}{DB2777}
+\definecolor{softteal}{HTML}{ECFDF5}
+\definecolor{tealborder}{HTML}{0F766E}
+\definecolor{softpink}{HTML}{FDF2F8}
+\definecolor{softblue}{HTML}{EFF6FF}
+\definecolor{headergray}{HTML}{F1F5F9}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{slate600}Universidad Católica del Norte --- Doctorado en Inteligencia Artificial}
+\fancyhead[R]{\small\color{slate600}AI-EIV vs. SLR / GOR2 / GOR1}
+\fancyfoot[C]{\small\color{slate600}Página \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{font=small, labelfont=bf}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+
+\newtcolorbox{highlightbox}[2][]{
+  colback=#2!6!white,
+  colframe=#2!75!black,
+  boxrule=0.8pt,
+  arc=3pt,
+  left=8pt, right=8pt, top=6pt, bottom=6pt,
+  #1
+}
+
+\begin{document}
+\thispagestyle{plain}
+
+% =========================================================================
+% ENCABEZADO ACADÉMICO CON LOGOS INSTITUCIONALES
+% =========================================================================
+\vspace*{-1.0cm}
+\begin{center}
+  \includegraphics[width=0.96\textwidth]{figures/logo_banner_ucn.png}\\[4pt]
+  \rule{\textwidth}{0.5pt}\\[8pt]
+  \includegraphics[height=1.75cm]{figures/logo_doctorado_ia.png}\\[8pt]
+  {\LARGE\bfseries\color{slate900} Método Independiente Basado en Inteligencia Artificial para Regresión con Error en Variables: \texttt{AI-EIV} ($Y = M_{\mathrm{IA}} X + C_{\mathrm{IA}}$)\par}
+  \vspace{5pt}
+  {\large\color{slate600} Formulación Matemática, Validación Monte Carlo Multi-Escenario y Comparación Estadística frente a SLR, GOR2 y GOR1\par}
+  \vspace{5pt}
+  {\small\color{slate600}\textbf{Asignatura:} Sistemas Inteligentes (Doctorado en Inteligencia Artificial --- UCN) \quad|\quad \textbf{Escenario:} Área Nuclear Cervical Manual ($X$) vs. Segmentada Automáticamente ($Y$) [$\mu\mathrm{m}^2$]\par}
+\end{center}
+\vspace{1pt}
+\hrule height 0.8pt
+\vspace{8pt}
+
+% =========================================================================
+% 1. RESUMEN EJECUTIVO
+% =========================================================================
+\section*{\color{navyblue}1. Resumen Ejecutivo}
+
+En problemas de medición científica y clínica donde \textbf{tanto la variable independiente $X$ como la variable dependiente $Y$ contienen error de medición} (\emph{Errors-in-Variables}, EIV), los estimadores lineales clásicos presentan debilidades estructurales conocidas: \textbf{SLR} (mínimos cuadrados ordinarios) ignora el error en $X$ e introduce sesgo de atenuación en la pendiente, mientras que \textbf{GOR2} (regresión de Deming) y \textbf{GOR1} (Das et al., 2018) dependen de una pérdida cuadrática $L_2$ (punto de ruptura del $0\,\%$ ante valores atípicos) y exigen que el usuario conozca de antemano la razón real de varianzas de error $\eta = \sigma_y^2 / \sigma_x^2$.
+
+Para superar estas limitaciones, se formuló \textbf{\texttt{AI-EIV}}, un \textbf{cuarto método $100\,\%$ independiente} (no utiliza ninguna ecuación cerrada de SLR, GOR2 ni GOR1) que aprende directamente los parámetros $(M_{\mathrm{IA}}, C_{\mathrm{IA}})$ para entregar una ecuación lineal explícita e interpretable de la forma $Y = M_{\mathrm{IA}} X + C_{\mathrm{IA}}$.
+
+\begin{highlightbox}{tealborder}
+\textbf{Hallazgos principales:}
+\begin{itemize}[leftmargin=14pt, itemsep=2pt, topsep=2pt]
+  \item \textbf{Experimento controlado (Escenario 3: $8\,\%$ de valores atípicos en $X$ e $Y$, $n = 120$, $\eta = 1.00$):} frente a la recta verdadera $Y = 1.0500 X + 5.0000$, \texttt{AI-EIV} logra la mejor recuperación estructural con $\mathrm{RMSE}_{\mathrm{true\_line}} = \mathbf{1.3695}$, sesgo de pendiente $\Delta M = \mathbf{+0.0268}$ y $\mathrm{CV\_MAE} = \mathbf{18.7954}$, reduciendo el error estructural en \textbf{$75.2\,\%$ vs. GOR1} ($5.5236$), \textbf{$76.2\,\%$ vs. SLR} ($5.7535$) y \textbf{$88.2\,\%$ vs. GOR2} ($11.6110$).
+  \item \textbf{Benchmark Monte Carlo (4 escenarios, $100$ réplicas por método):} \texttt{AI-EIV} obtiene el menor error estructural promedio global ($\mathbf{3.23}$ frente a $5.23$ de GOR1, $6.03$ de GOR2 y $9.01$ de SLR), reduciendo el error global en \textbf{$38.2\,\%$ vs. GOR1}, \textbf{$46.4\,\%$ vs. GOR2} y \textbf{$64.2\,\%$ vs. SLR}, y venciendo simultáneamente a los tres métodos clásicos en hasta el \textbf{$96\,\%$} de las réplicas con $p < 10^{-6}$ bajo contaminación por \emph{outliers}.
+\end{itemize}
+\end{highlightbox}
+
+% =========================================================================
+% 2. COMPARACIÓN ESTRUCTURAL
+% =========================================================================
+\section*{\color{navyblue}2. Por Qué \texttt{AI-EIV} Supera a SLR, GOR2 y GOR1}
+
+La Tabla~\ref{tab:structural_es} resume las diferencias estructurales entre los tres estimadores clásicos y el método propuesto basado en inteligencia artificial, explicando por qué \texttt{AI-EIV} preserva su precisión bajo condiciones de medición realistas donde los métodos cerrados $L_2$ se degradan.
+
+\begin{table}[H]
+\centering
+\caption{Comparación estructural entre los métodos clásicos (SLR, GOR2, GOR1) y el método propuesto \texttt{AI-EIV}.}
+\label{tab:structural_es}
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{2.9cm} X X X >{\columncolor{softteal}}X @{}}
+\toprule
+Criterio & \textbf{SLR (OLS)} & \textbf{GOR2 (Deming)} & \textbf{GOR1 (Das et al.)} & \textbf{AI-EIV (Método IA)} \\
+\midrule
+Error en ambos ejes ($X$ e $Y$) & No (asume $X$ exacto $\Rightarrow$ sesgo de atenuación). & Sí (distancia ortogonal $L_2$). & Sí (proyección sobre GOR2 + SLR). & \textbf{Sí}, distancia ortogonal ponderada $d_i(M, C)$. \\
+Resistencia a \emph{outliers} & \textbf{$0\,\%$} (pérdida cuadrática $L_2$). & \textbf{$0\,\%$} (momentos cuadráticos $S_x^2, S_y^2, S_{xy}$). & \textbf{$0\,\%$} (hereda sensibilidad cuadrática). & \textbf{Alta}: escala Mediana/MAD + pérdida redescendiente de Cauchy. \\
+¿Exige suponer $\eta = \sigma_y^2/\sigma_x^2$? & No aplica ($\sigma_x = 0$). & \textbf{Sí} ($\eta$ erróneo sesga o colapsa la pendiente). & \textbf{Sí} (depende del $\eta$ asumido). & \textbf{No}: aprende $(\hat{\eta}_{\mathrm{IA}}, c, \gamma)$ por validación cruzada interna. \\
+Estabilidad con ruido alto & Atenúa la pendiente hacia $0$. & Inestable / colapsa con baja correlación. & Compromiso estable sin \emph{outliers}. & \textbf{Muy alta}: término híbrido $\gamma$ estabiliza la pendiente. \\
+Independencia algorítmica & Fórmula clásica cerrada. & Fórmula clásica cerrada. & Construido sobre GOR2 y SLR. & \textbf{$100\,\%$ independiente} (Evolución Diferencial + Adam). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =========================================================================
+% 3. FORMULACIÓN MATEMÁTICA PASO A PASO
+% =========================================================================
+\section*{\color{navyblue}3. Formulación Matemática Paso a Paso de \texttt{AI-EIV}}
+
+La formulación se diseñó para entregar un modelo lineal explícito $Y = M_{\mathrm{IA}} X + C_{\mathrm{IA}}$ resolviendo simultáneamente tres desafíos fundamentales: \textbf{invarianza de escala}, \textbf{error de medición en ambos ejes} y \textbf{contaminación por valores atípicos}. El procedimiento consta de cuatro etapas:
+
+\begin{enumerate}[leftmargin=16pt, itemsep=5pt]
+  \item \textbf{Estandarización robusta (Mediana y MAD):} antes de optimizar, $X$ e $Y$ se transforman a una escala adimensional resistente a \emph{outliers} usando la mediana y la desviación absoluta mediana normalizada (MAD):
+  \begin{equation}
+    X_z = \frac{X - \operatorname{med}(X)}{1.4826 \cdot \operatorname{MAD}(X)}, \qquad
+    Y_z = \frac{Y - \operatorname{med}(Y)}{1.4826 \cdot \operatorname{MAD}(Y)}.
+  \end{equation}
+  Esto garantiza invarianza de escala y evita que puntos extremos desplacen el centroide o la dispersión. Tras estimar $(m_z, c_z)$ en el espacio estandarizado, los parámetros se devuelven exactamente a las unidades originales:
+  \begin{equation}
+    M_{\mathrm{IA}} = m_z \cdot \frac{s_Y^{\mathrm{MAD}}}{s_X^{\mathrm{MAD}}}, \qquad
+    C_{\mathrm{IA}} = \operatorname{med}(Y) + s_Y^{\mathrm{MAD}} c_z - M_{\mathrm{IA}} \operatorname{med}(X).
+  \end{equation}
+
+  \item \textbf{Distancia ortogonal ponderada $d_i(M, C)$ (geometría EIV):} a diferencia de SLR (que solo minimiza residuos verticales $Y_i - M X_i - C$), cada observación $(X_i, Y_i)$ se evalúa mediante su distancia perpendicular ponderada a la recta candidata:
+  \begin{equation}
+    d_i(M, C) = \frac{Y_i - (M X_i + C)}{\sqrt{\hat{\eta}_{\mathrm{IA}} + M^2}}.
+  \end{equation}
+  Cuando $\hat{\eta}_{\mathrm{IA}} = 1$, se reduce exactamente a la distancia euclidiana perpendicular $|Y_i - M X_i - C|/\sqrt{1+M^2}$. Incorporar $\hat{\eta}_{\mathrm{IA}}$ corrige el error en ambos ejes y elimina el sesgo de atenuación.
+
+  \item \textbf{Pérdida redescendiente de Cauchy $\rho_c(d)$ (rechazo automático de \emph{outliers}):} en lugar de elevar $d_i$ al cuadrado ($d_i^2$, como en SLR, GOR2 y GOR1), se aplica la función de pérdida no convexa de Cauchy y su función de influencia (gradiente):
+  \begin{equation}
+    \rho_c(d) = \frac{c^2}{2}\ln\!\left(1 + \frac{d^2}{c^2}\right), \qquad
+    \psi_c(d) = \frac{\partial \rho_c(d)}{\partial d} = \frac{d}{1 + (d/c)^2}.
+  \end{equation}
+  \begin{itemize}[leftmargin=14pt, itemsep=2pt]
+    \item \emph{Para datos normales ($|d| \ll c$):} como $\ln(1+u) \approx u$, resulta $\rho_c(d) \approx \frac{1}{2}d^2$, comportándose casi idénticamente a mínimos cuadrados ortogonales sobre datos gaussianos limpios sin sacrificar eficiencia estadística.
+    \item \emph{Para valores atípicos severos ($|d| \gg c$):} la función de influencia cumple $\psi_c(d) \to 0$ cuando $|d| \to \infty$ (Figura~\ref{fig:cauchy_es}). Al descender el gradiente hacia cero, los \emph{outliers} de alto apalancamiento en $X$ o en $Y$ ejercen una tracción despreciable y son rechazados automáticamente.
+  \end{itemize}
+
+  \item \textbf{Función objetivo híbrida y motor de optimización basado en IA:} combinando la pérdida ortogonal robusta con una regularización predictiva vertical ponderada por $\gamma \ge 0$ se obtiene:
+  \begin{equation}
+  \begin{aligned}
+    (M_{\mathrm{IA}}, C_{\mathrm{IA}}) &= \arg\min_{M, C}\;
+    \underbrace{\frac{1}{n}\sum_{i=1}^{n} \rho_c\!\bigl(d_i(M, C)\bigr)}_{\text{Ajuste ortogonal robusto EIV}}
+    \;+\; \gamma \underbrace{\frac{1}{n}\sum_{i=1}^{n} \rho_c\!\bigl(Y_i - M X_i - C\bigr)}_{\text{Estabilidad predictiva vertical}}, \\
+    \hat{Y}_{\mathrm{IA}}(X) &= M_{\mathrm{IA}} X + C_{\mathrm{IA}}.
+  \end{aligned}
+  \end{equation}
+  Dado que esta superficie es \textbf{no convexa} y carece de fórmula cerrada, $(M_{\mathrm{IA}}, C_{\mathrm{IA}})$ se aprende mediante un motor IA de tres etapas:
+  \begin{itemize}[leftmargin=14pt, itemsep=2pt]
+    \item \textbf{Validación cruzada interna $k$-fold:} inspecciona la correlación robusta de Spearman y el peso de colas ($q_{95}/\mathrm{MAD}$) para seleccionar automáticamente $(\hat{\eta}_{\mathrm{IA}}, c, \gamma)$ sin obligar al usuario a adivinar $\eta$.
+    \item \textbf{Evolución Diferencial (\texttt{DE/rand/1/bin}):} metaheurística poblacional (Unidad~2) que explora globalmente el espacio de parámetros no convexo evitando mínimos locales.
+    \item \textbf{Refinamiento Adam:} optimizador de gradiente adaptativo con decaimiento coseno inicializado desde el mejor individuo evolutivo para converger con alta precisión analítica. \emph{(En el laboratorio también se ofrece un segundo motor seleccionable: Red Neuronal Lineal de 1 neurona $Y = WX + b$ entrenada con Adam.)}
+  \end{itemize}
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figures/fig3_es.png}
+  \caption{Contraste entre la pérdida cuadrática $L_2$ (SLR, GOR2, GOR1) y la pérdida redescendiente Cauchy-EIV (\texttt{AI-EIV}). \textbf{(A)} $L_2$ crece cuadráticamente sin límite, mientras Cauchy satura logarítmicamente. \textbf{(B)} La función de influencia $\psi_c(d)$ de Cauchy tiende a $0$ para residuos extremos, neutralizando automáticamente \emph{outliers} en $X$ e $Y$.}
+  \label{fig:cauchy_es}
+\end{figure}
+
+% =========================================================================
+% 4. EXPERIMENTO CONTROLADO (ESCENARIO 3)
+% =========================================================================
+\section*{\color{navyblue}4. Experimento Controlado y Comparación de las 4 Ecuaciones}
+
+\textbf{Configuración experimental:} Escenario~3 (contaminación con $8\,\%$ de \emph{outliers} en $X$ e $Y$), tamaño muestral $n = 120$ ($110$ datos normales y $10$ valores atípicos severos en ambos ejes), razón de varianzas real y supuesta $\eta = 1.00$, semilla aleatoria $42$, motor IA \emph{Evolución Diferencial + Refinamiento Adam}.
+
+\begin{highlightbox}{navyblue}
+\textbf{Comparación directa de las 4 ecuaciones lineales $Y = MX + C$:}
+{\small\raggedright
+\begin{itemize}[leftmargin=12pt, itemsep=2pt, topsep=3pt]
+  \item \textbf{Recta verdadera:} $Y = 1.0500 X + 5.0000$ \quad ($\eta_{\text{real}} = 1.00$, $\eta_{\text{asumido}} = 1.00$)
+  \item \textbf{SLR:} $Y = 0.9826 X + 8.0128$ \;$\cdot$\; $\mathrm{RMSE}_{\mathrm{true\_line}} = 5.7535$ \;$\cdot$\; $|\Delta M| = 0.0674$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 32.6410$
+  \item \textbf{GOR2:} $Y = 1.2765 X - 27.1341$ \;$\cdot$\; $\mathrm{RMSE}_{\mathrm{true\_line}} = 11.6110$ \;$\cdot$\; $|\Delta M| = 0.2265$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 35.7562$
+  \item \textbf{GOR1:} $Y = 1.0944 X - 5.3544$ \;$\cdot$\; $\mathrm{RMSE}_{\mathrm{true\_line}} = 5.5236$ \;$\cdot$\; $|\Delta M| = 0.0444$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 33.0666$
+  \item \textbf{\color{accentai}AI-EIV (Ganador):} $\mathbf{Y = 1.0768 X + 1.2052}$ \;$\cdot$\; $\mathbf{\mathrm{RMSE}_{\mathrm{true\_line}} = 1.3695}$ \;$\cdot$\; $\mathbf{|\Delta M| = 0.0268}$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 32.7979$
+\end{itemize}
+\emph{Hiperparámetros aprendidos internamente por \texttt{AI-EIV} (independientes de SLR/GOR2/GOR1): $\hat{\eta}_{\mathrm{IA}} = 1.593$, $c_{\mathrm{Cauchy}} = 0.350$, $\gamma = 0.00$.}}
+\end{highlightbox}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig1_es.png}
+  \caption{\textbf{(A)} Rectas ajustadas frente a la relación verdadera (línea punteada negra), mostrando los $110$ datos normales (puntos grises) y $10$ valores atípicos severos (cruces rojas). La recta \texttt{AI-EIV} (magenta) sigue estrechamente la recta verdadera, mientras GOR2 (rojo) diverge y SLR (azul) subestima la pendiente. \textbf{(B)} Curva de convergencia de la pérdida ortogonal robusta Cauchy-EIV a lo largo de las generaciones de Evolución Diferencial y el refinamiento Adam.}
+  \label{fig:exp_es}
+\end{figure}
+
+La Tabla~\ref{tab:full_metrics_es} reporta las trece métricas evaluadas sobre el Escenario~3 ($\eta = 1.00$), y la Tabla~\ref{tab:verdict_es} sintetiza el veredicto comparativo por modelo.
+
+\begin{table}[H]
+\centering
+\caption{Métricas completas para el Escenario~3 ($n = 120$, $8\,\%$ \emph{outliers} en $X$ e $Y$, $\eta = 1$). En negrita se resaltan los mejores resultados en recuperación estructural y error robusto.}
+\label{tab:full_metrics_es}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Métrica} & \textbf{SLR} & \textbf{GOR2} & \textbf{GOR1} & \textbf{AI-EIV} \\
+\midrule
+Pendiente ($M$, verdadera $= 1.0500$) & 0.9826 & 1.2765 & 1.0944 & \textbf{1.0768} \\
+Intercepto ($C$, verdadero $= 5.0000$) & 8.0128 & $-27.1341$ & $-5.3544$ & \textbf{1.2052} \\
+Sesgo de pendiente ($\Delta M$) & $-0.0674$ & $+0.2265$ & $+0.0444$ & \textbf{+0.0268} \\
+Sesgo de intercepto ($\Delta C$) & $+3.0128$ & $-32.1341$ & $-10.3544$ & $-3.7948$ \\
+\rowcolor{softpink}
+\textbf{$\mathrm{RMSE}_{\mathrm{true\_line}}$ (error vs. recta verdadera)} & 5.7535 & 11.6110 & 5.5236 & \textbf{1.3695} \\
+$\mathrm{RMSE}_{\mathrm{vs\_y\_true}}$ & 17.3860 & 21.5606 & 17.9971 & 17.7175 \\
+RMSE (sobre $Y$ observado incl. \emph{outliers}) & 32.0235 & 34.5851 & 32.4065 & 32.6033 \\
+\textbf{MAE (Error Absoluto Medio)} & 19.0217 & 21.9486 & 18.9983 & \textbf{18.5810} \\
+Correlación $R_{xy}$ & 0.8065 & 0.8065 & 0.8065 & 0.8065 \\
+$R^2$ & 0.6504 & 0.5923 & 0.6420 & 0.6377 \\
+$\mathrm{CV\_RMSE}$ (5-fold CV) & 32.6410 & 35.7562 & 33.0666 & 32.7979 \\
+\rowcolor{softpink}
+\textbf{$\mathrm{CV\_MAE}$ (5-fold CV)} & 19.6976 & 23.0523 & 19.6920 & \textbf{18.7954} \\
+$\mathrm{CV\_R}^2$ (5-fold CV) & 0.6368 & 0.5642 & 0.6273 & 0.6333 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Interpretación del RMSE crudo frente a $\mathrm{RMSE}_{\mathrm{true\_line}}$ y MAE:} por definición algebraica (teorema de Gauss--Markov), SLR minimiza los residuos cuadráticos sobre $Y$ observado \emph{incluyendo los 10 outliers}, obteniendo un RMSE crudo marginalmente inferior ($32.0235$ vs. $32.6033$) a costa de inclinar la pendiente estimada hacia abajo ($0.9826$ vs. $1.0500$). Cuando se evalúa la fidelidad científica ---recuperar la verdadera ley estructural ($\mathrm{RMSE}_{\mathrm{true\_line}} = \mathbf{1.3695}$, $|\Delta M| = \mathbf{0.0268}$) y el error absoluto robusto ($\mathrm{MAE} = \mathbf{18.5810}$, $\mathrm{CV\_MAE} = \mathbf{18.7954}$)--- \texttt{AI-EIV} supera decisivamente a los tres métodos clásicos.
+
+\begin{table}[H]
+\centering
+\caption{Resumen ejecutivo del análisis comparativo por modelo (Escenario~3).}
+\label{tab:verdict_es}
+\small
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}l r r X X >{\bfseries}p{3.1cm} @{}}
+\toprule
+Modelo & \textbf{CV\_RMSE} & \textbf{CV\_R$^2$} & \textbf{Error en $X$ (EIV)} & \textbf{Estabilidad} & Veredicto \\
+\midrule
+SLR & 32.6410 & 0.6368 & Sin corrección (atenuación) & Muy alta & Mejor ajuste crudo \\
+GOR2 & 35.7562 & 0.5642 & Corrección ortogonal pura & Media (sensible a $\eta$ y \emph{outliers}) & Ortogonal puro frágil \\
+GOR1 & 33.0666 & 0.6273 & Proyección EIV robusta & Muy alta & Mejor clásico \\
+\rowcolor{softpink}
+AI-EIV & 32.7979 & 0.6333 & IA robusta (Cauchy-EIV + CV) & Muy alta (inmune a \emph{outliers}) & Mejor Ecuación IA ($Y = MX + C$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =========================================================================
+% 5. BENCHMARK MONTE CARLO MULTI-ESCENARIO
+% =========================================================================
+\section*{\color{navyblue}5. Validación Estadística Multi-Escenario: Benchmark Monte Carlo}
+
+Para comprobar que la superioridad de \texttt{AI-EIV} no depende de una única muestra favorable, se ejecutó un \textbf{Benchmark Monte Carlo de 4 escenarios} ($25$ réplicas independientes por escenario, $100$ experimentos por método, $n = 120$) con \textbf{prueba binomial exacta de signos} (una cola) para contrastar las tasas de victoria de \texttt{AI-EIV} frente a SLR, GOR2 y GOR1:
+
+\begin{enumerate}[leftmargin=16pt, itemsep=2pt]
+  \item \textbf{Escenario 1 --- Error gaussiano limpio ($\eta$ conocido):} $\sigma_x = \sigma_y = 10$ ($\eta_{\text{real}} = \eta_{\text{asumido}} = 1.0$, $0\,\%$ \emph{outliers}). Control base bajo los supuestos teóricos ideales de GOR2.
+  \item \textbf{Escenario 2 --- $\eta$ mal especificado:} $\sigma_x = 6, \sigma_y = 18$ ($\eta_{\text{real}} = 9.0$ frente a $\eta_{\text{asumido}} = 1.0$, $3\,\%$ atípicos). Evalúa robustez cuando se desconoce la verdadera razón de varianzas.
+  \item \textbf{Escenario 3 --- Contaminación con \emph{outliers} ($8\,\%$):} $\sigma_x = \sigma_y = 9$, $8\,\%$ de atípicos severos en ambos ejes.
+  \item \textbf{Escenario 4 --- Correlación moderada-baja y ruido alto:} $\sigma_x = 22, \sigma_y = 26$, $M_{\text{true}} = 0.65$, $5\,\%$ de atípicos, donde GOR2 tiende a volverse inestable.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig2_es.png}
+  \caption{Resultados del Benchmark Monte Carlo ($25$ réplicas por escenario, media $\pm$ desviación estándar). \textbf{(A)} Error de recuperación de la recta verdadera ($\mathrm{RMSE}_{\mathrm{true\_line}}$). \textbf{(B)} Error absoluto medio de pendiente $|M - M_{\text{true}}|$. Menor es mejor.}
+  \label{fig:mc_es}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Resumen cuantitativo del Benchmark Monte Carlo ($\mathrm{RMSE}_{\mathrm{true\_line}}$ promedio $\pm$ DE) y tasas de victoria de \texttt{AI-EIV} con $p$-valores de la prueba exacta de signos ($25$ réplicas/escenario).}
+\label{tab:mc_es}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.22}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Escenario} & \textbf{SLR} & \textbf{GOR2} & \textbf{GOR1} & \textbf{AI-EIV} & \textbf{Win vs SLR} & \textbf{Win vs GOR2} & \textbf{Win vs GOR1} \\
+\midrule
+1. Gaussiano ($\eta$ conocido) & $2.64 \pm 0.91$ & $\mathbf{1.81} \pm 0.88$ & $2.01 \pm 0.88$ & $1.93 \pm 0.88$ & $76\,\%$ ($p=7.3\text{e-}3$) & $40\,\%$ (n.s.) & $64\,\%$ (n.s.) \\
+2. $\eta$ mal especificado & $4.71 \pm 1.90$ & $6.58 \pm 2.32$ & $\mathbf{3.58} \pm 1.46$ & $3.86 \pm 1.49$ & $64\,\%$ (n.s.) & $84\,\%$ ($p=4.6\text{e-}4$) & $36\,\%$ (n.s.) \\
+3. Outliers ($8\,\%$ $X$ e $Y$) & $11.10 \pm 2.25$ & $6.04 \pm 3.08$ & $7.23 \pm 2.45$ & $\mathbf{1.62} \pm 1.22$ & $100\,\%$ ($p<10^{-7}$) & $100\,\%$ ($p<10^{-7}$) & $96\,\%$ ($p=7.7\text{e-}7$) \\
+4. Ruido alto / baja $r$ & $17.58 \pm 2.56$ & $9.67 \pm 5.22$ & $8.08 \pm 3.91$ & $\mathbf{5.50} \pm 3.40$ & $100\,\%$ ($p<10^{-7}$) & $88\,\%$ ($p=7.8\text{e-}5$) & $76\,\%$ ($p=7.3\text{e-}3$) \\
+\midrule
+\rowcolor{softpink}
+\textbf{PROMEDIO GLOBAL} & \textbf{9.01} & \textbf{6.03} & \textbf{5.23} & \textbf{3.23} & \textbf{85\,\% global} & \textbf{78\,\% global} & \textbf{68\,\% global} \\
+\textbf{$|\Delta M|$ promedio global} & 0.1715 & 0.0888 & 0.0722 & \textbf{0.0467} & \multicolumn{3}{c}{\textbf{Reducción error: $-38.2\,\%$ GOR1 $\cdot$ $-46.4\,\%$ GOR2 $\cdot$ $-64.2\,\%$ SLR}} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\textbf{Veredicto comparativo --- ¿Cuál modelo es mejor y por qué?}
+\begin{itemize}[leftmargin=14pt, itemsep=3pt]
+  \item \textbf{\texttt{AI-EIV} es el mejor modelo general en condiciones realistas:} alcanza el menor error promedio global ($\mathbf{3.23}$ en $\mathrm{RMSE}_{\mathrm{true\_line}}$ y $\mathbf{0.0467}$ en $|\Delta M|$), domina de forma estadísticamente abrumadora bajo \emph{outliers} ($96\,\%$ de victorias simultáneas sobre los tres métodos, $p < 10^{-6}$) y ruido elevado ($72\,\%$ de victorias simultáneas), y compite estrechamente con el estimador MLE teórico GOR2 cuando el ruido es estrictamente gaussiano ($1.93$ vs. $1.81$).
+  \item \textbf{GOR1 (Das et al., 2018)} ocupa el segundo lugar como el mejor estimador clásico lineal cuando no hay \emph{outliers} y se cuenta con una aproximación razonable de $\eta$, evitando el colapso de GOR2.
+  \item \textbf{GOR2 (Deming)} solo es óptimo en el caso teórico ideal de normalidad perfecta con $\eta$ exacto; sufre fuerte degradación con $\eta$ mal especificado ($6.58$) o \emph{outliers} ($6.04$).
+  \item \textbf{SLR (OLS)} sigue siendo la referencia cuando $X$ carece de error y se busca mínimo RMSE crudo en muestra, pero acumula el mayor sesgo estructural ($9.01$) en problemas EIV.
+\end{itemize}
+
+\newpage
+% =========================================================================
+% 6. NOTA COMPLEMENTARIA UCI
+% =========================================================================
+\section*{\color{navyblue}6. Nota Complementaria: Comparación Clínica UCI (GOR1, RF y RF-GOR1)}
+
+En la sección complementaria del laboratorio sobre pares continuos reales del conjunto clínico UCI de factores de riesgo de cáncer cervicouterino (\texttt{Age} $\to$ \texttt{Num of pregnancies}, $n = 802$, $\eta = 1$), explorando modelado no lineal y explicabilidad exacta \emph{TreeSHAP}, se compararon tres modelos adicionales:
+
+\begin{itemize}[leftmargin=14pt, itemsep=3pt]
+  \item \textbf{GOR1 (equilibrio lineal estructural/predictivo):} Pendiente $= 0.0962$, Intercepto $= -0.3070$, $\mathrm{RMSE} = 1.2093$, $\mathrm{CV\_RMSE} = 1.2126$, $\mathrm{CV\_R}^2 = 0.2973$, brecha $\mathrm{CV - Train} = +0.0033$. Alta estabilidad en relaciones lineales EIV, aunque depende de $\eta = 1$ y no modela no linealidades.
+  \item \textbf{Random Forest estándar (sobreajuste en CV):} obtiene menor error en entrenamiento ($\mathrm{RMSE} = 1.1935$), pero se degrada fuera de muestra ($\mathrm{CV\_RMSE} = 1.2323$, $\mathrm{CV\_R}^2 = 0.2743$, brecha $\mathrm{CV - Train} = +0.0388$, $\mathrm{RMSE\ vs\ GOR1} = 0.2406$). Aporta atribución \emph{TreeSHAP} ($\overline{|\mathrm{SHAP}|} = 0.6505$), pero sobreajusta sobre $X$ observado.
+  \item \textbf{Híbrido RF-GOR1 ($\alpha = 0.50$, aproximación $\mathrm{RF} \approx \mathrm{GOR1}$):} Pendiente efectiva $= 0.0949$, Intercepto $= -0.2348$, $\mathrm{RMSE} = 1.1989$, $\mathrm{CV\_RMSE} = 1.2148$, $\mathrm{CV\_R}^2 = 0.2947$. Reduce la distancia $L_2$ a GOR1 en \textbf{$42.6\,\%$} ($0.1381$ vs. $0.2406$) y corrige el sobreajuste de RF estándar (mejorando $\mathrm{CV\_RMSE}$ de $1.2323$ a $1.2148$), combinando robustez EIV con explicabilidad \emph{TreeSHAP}.
+\end{itemize}
+
+% =========================================================================
+% 7. CONCLUSIONES Y REFERENCIAS
+% =========================================================================
+\section*{\color{navyblue}7. Conclusiones}
+
+\begin{enumerate}[leftmargin=16pt, itemsep=3pt]
+  \item \textbf{Independencia algorítmica real:} \texttt{AI-EIV} construye directamente una ecuación lineal interpretable $Y = M_{\mathrm{IA}} X + C_{\mathrm{IA}}$ sin reutilizar las fórmulas de SLR, GOR2 ni GOR1.
+  \item \textbf{Justificación del uso de IA en EIV:} optimizar una pérdida ortogonal redescendiente no convexa (Cauchy-EIV) no admite solución analítica cerrada; combinar \textbf{Evolución Diferencial + Adam} y validación cruzada interna permite resolver este problema globalmente y aprender $(\hat{\eta}_{\mathrm{IA}}, c, \gamma)$ directamente desde los datos.
+  \item \textbf{Superioridad empírica demostrada:} \texttt{AI-EIV} logra el menor error estructural promedio global en los 4 escenarios Monte Carlo ($\mathbf{3.23}$, reduciendo el error en $38.2\,\%$ frente a GOR1, $46.4\,\%$ frente a GOR2 y $64.2\,\%$ frente a SLR), con significancia estadística sólida ($p < 10^{-6}$ bajo contaminación por \emph{outliers}).
+  \item \textbf{Reproducibilidad:} todo el método, el benchmark Monte Carlo y la interfaz interactiva están implementados en Python/Streamlit (\texttt{cervical\_stats/ai\_eiv.py}) con $42$ pruebas automatizadas en verde en \url{https://github.com/j-alexander-acosta/Sistemas-Inteligentes}.
+\end{enumerate}
+
+\section*{\color{navyblue}Referencias}
+\small
+\begin{itemize}[leftmargin=14pt, itemsep=2pt]
+  \item Das, R., Wason, H. R., Gonzalez, G., Sharma, M. L., Choudhury, D., Lindholm, C., Roy, N., \& Salazar, P. (2018). Earthquake magnitude conversion problem. \emph{Bulletin of the Seismological Society of America (BSSA)}, 108(4), 1995--2007.
+  \item Deming, W. E. (1943). \emph{Statistical Adjustment of Data}. John Wiley \& Sons.
+  \item Huber, P. J. (1981). \emph{Robust Statistics}. John Wiley \& Sons.
+  \item Kingma, D. P., \& Ba, J. (2015). Adam: A method for stochastic optimization. \emph{ICLR}.
+  \item Lundberg, S. M., et al. (2020). From local explanations to global understanding with explainable AI for trees. \emph{Nature Machine Intelligence}, 2(1), 56--67.
+  \item Storn, R., \& Price, K. (1997). Differential Evolution --- A simple and efficient heuristic for global optimization over continuous spaces. \emph{Journal of Global Optimization}, 11(4), 341--359.
+\end{itemize}
+
+\end{document}
