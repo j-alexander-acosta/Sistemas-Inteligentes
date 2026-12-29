@@ -90,11 +90,41 @@ To overcome these limitations, we formulated \textbf{\texttt{AI-EIV}}, a \textbf
 \end{highlightbox}
 
 % =========================================================================
-% 2. STRUCTURAL COMPARISON
+% 2. CLASSICAL FORMULATIONS (η = 1) & STRUCTURAL COMPARISON
 % =========================================================================
-\section*{\color{navyblue}2. Why \texttt{AI-EIV} Outperforms SLR, GOR2, and GOR1}
+\section*{\color{navyblue}2. Mathematical Formulations of SLR, GOR2 ($\eta = 1$), and GOR1 ($\eta = 1$)}
 
-Table~\ref{tab:structural_en} summarizes the structural differences across all four methods and explains why \texttt{AI-EIV} remains accurate under realistic measurement conditions where closed-form $L_2$ estimators degrade.
+To guarantee a consistent comparison on a single dataset $\{(X_i, Y_i)\}_{i=1}^{n}$, all four methods estimate an explicit linear equation $Y = mX + c$ (slope $m$ and intercept $c$). For both orthogonal regression methods (\textbf{GOR2} and \textbf{GOR1}), we consider the equal error-variance ratio case $\eta = \sigma_y^2 / \sigma_x^2 = 1$, computed from sample moments $\bar{X}, \bar{Y}, S_x^2, S_y^2, S_{xy}$:
+
+\begin{itemize}[leftmargin=14pt, itemsep=4pt]
+  \item \textbf{SLR --- Simple Linear Regression (OLS):} assumes $X$ is error-free and minimizes vertical squared residuals $\sum_{i=1}^{n}(Y_i - mX_i - c)^2$:
+  \begin{equation}
+    m_{\mathrm{SLR}} = \frac{S_{xy}}{S_x^2}, \qquad c_{\mathrm{SLR}} = \bar{Y} - m_{\mathrm{SLR}}\bar{X}.
+  \end{equation}
+
+  \item \textbf{GOR2 --- Conventional Orthogonal Regression (Deming, $\eta = 1$):} minimizes squared perpendicular Euclidean distances across both axes. For $\eta = 1$, the closed-form solution is:
+  \begin{equation}
+    m_{\mathrm{GOR2}} = \beta_1 = \frac{(S_y^2 - S_x^2) + \sqrt{(S_y^2 - S_x^2)^2 + 4 S_{xy}^2}}{2 S_{xy}}, \qquad
+    c_{\mathrm{GOR2}} = \beta_0 = \bar{Y} - \beta_1 \bar{X}.
+  \end{equation}
+
+  \item \textbf{GOR1 --- Improved Orthogonal Regression (Das et al., 2018, $\eta = 1$):} projects each $X_i$ orthogonally onto the GOR2 line ($\eta = 1$), fits a linear bridge $x_i = a X_i + b$ via SLR, and composes the final line:
+  \begin{equation}
+    x_i = X_i + \frac{\beta_1 (Y_i - \beta_1 X_i - \beta_0)}{1 + \beta_1^2}, \qquad
+    m_{\mathrm{GOR1}} = \beta_1 a, \qquad
+    c_{\mathrm{GOR1}} = \beta_1 b + \beta_0.
+  \end{equation}
+\end{itemize}
+
+\textbf{Consistent evaluation criteria (applied identically across all 4 methods on the same dataset):} given predictions $\hat{Y}_i = m X_i + c$, all four models are evaluated with identical metrics:
+\begin{equation}
+  R^2 = 1 - \frac{\sum_{i=1}^{n}(Y_i - \hat{Y}_i)^2}{\sum_{i=1}^{n}(Y_i - \bar{Y})^2}, \quad
+  \mathrm{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n}(Y_i - \hat{Y}_i)^2}, \quad
+  \mathrm{MAE} = \frac{1}{n}\sum_{i=1}^{n}|Y_i - \hat{Y}_i|,
+\end{equation}
+complemented, when ground truth is known, by the structural line recovery error $\mathrm{RMSE}_{\mathrm{true\_line}} = \sqrt{\frac{1}{n}\sum_{i=1}^{n}[(m X_{i,\text{true}} + c) - (m_{\text{true}} X_{i,\text{true}} + c_{\text{true}})]^2}$.
+
+Table~\ref{tab:structural_en} summarizes the structural differences across the three classical estimators and the proposed AI-based method (\texttt{AI-EIV}).
 
 \begin{table}[H]
 \centering
@@ -179,19 +209,20 @@ The formulation was designed to produce an explicit linear model $Y = M_{\mathrm
 % =========================================================================
 \section*{\color{navyblue}4. Controlled Experiment and Comparison of All 4 Equations}
 
-\textbf{Experimental configuration:} Scenario~3 (Outlier contamination: $8\,\%$ in $X$ and $Y$), sample size $n = 120$ ($110$ inliers and $10$ severe outliers across both axes), true and assumed variance ratio $\eta = 1.00$, random seed $42$, AI optimization engine \emph{Differential Evolution + Adam Refinement}.
+\textbf{Experimental configuration (same dataset for all 4 methods):} Scenario~3 (Outlier contamination: $8\,\%$ in $X$ and $Y$), sample size $n = 120$ ($110$ inliers and $10$ severe outliers across both axes), error-variance ratio $\eta = \sigma_y^2/\sigma_x^2 = 1$ for GOR2 and GOR1, random seed $42$, AI optimization engine \emph{Differential Evolution + Adam Refinement}.
 
 \begin{highlightbox}{navyblue}
-\textbf{Direct comparison of all 4 linear equations $Y = MX + C$:}
+\textbf{Step-by-step numerical calculations on the shared dataset ($n = 120$, $\eta = 1$):}
 {\small\raggedright
-\begin{itemize}[leftmargin=12pt, itemsep=2pt, topsep=3pt]
-  \item \textbf{Ground truth:} $Y = 1.0500 X + 5.0000$ \quad (true $\eta = 1.00$, assumed $\eta = 1.00$)
-  \item \textbf{SLR:} $Y = 0.9826 X + 8.0128$ \;$\cdot$\; $\mathrm{RMSE}_{\mathrm{true\_line}} = 5.7535$ \;$\cdot$\; $|\Delta M| = 0.0674$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 32.6410$
-  \item \textbf{GOR2:} $Y = 1.2765 X - 27.1341$ \;$\cdot$\; $\mathrm{RMSE}_{\mathrm{true\_line}} = 11.6110$ \;$\cdot$\; $|\Delta M| = 0.2265$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 35.7562$
-  \item \textbf{GOR1:} $Y = 1.0944 X - 5.3544$ \;$\cdot$\; $\mathrm{RMSE}_{\mathrm{true\_line}} = 5.5236$ \;$\cdot$\; $|\Delta M| = 0.0444$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 33.0666$
-  \item \textbf{\color{accentai}AI-EIV (Winner):} $\mathbf{Y = 1.0768 X + 1.2052}$ \;$\cdot$\; $\mathbf{\mathrm{RMSE}_{\mathrm{true\_line}} = 1.3695}$ \;$\cdot$\; $\mathbf{|\Delta M| = 0.0268}$ \;$\cdot$\; $\mathrm{CV\_RMSE} = 32.7979$
+\textbf{Shared sample moments:} $\bar{X} = 119.6136$, $\bar{Y} = 125.5470$, $S_x^2 = 1992.8035$, $S_y^2 = 2958.2396$, $S_{xy} = 1958.1604$.\\
+\textbf{Robust statistics (\texttt{AI-EIV}):} $\operatorname{med}(X) = 118.4936$, $s_X^{\mathrm{MAD}} = 52.6107$, $\operatorname{med}(Y) = 130.8797$, $s_Y^{\mathrm{MAD}} = 66.4094$.
+\begin{itemize}[leftmargin=12pt, itemsep=2.5pt, topsep=3pt]
+  \item \textbf{SLR:} $m = \frac{1958.1604}{1992.8035} = \mathbf{0.9826}$, \; $c = 125.5470 - 0.9826(119.6136) = \mathbf{8.0128} \;\Rightarrow\; Y = 0.9826 X + 8.0128$.
+  \item \textbf{GOR2 ($\eta = 1$):} $S_y^2 - S_x^2 = 965.4361$, $\sqrt{(S_y^2-S_x^2)^2 + 4 S_{xy}^2} = 4033.5635 \;\Rightarrow\; \beta_1 = \frac{965.4361 + 4033.5635}{2(1958.1604)} = \mathbf{1.2765}$, \; $\beta_0 = 125.5470 - 1.2765(119.6136) = \mathbf{-27.1341}$.
+  \item \textbf{GOR1 ($\eta = 1$):} orthogonal projection $x_i$ yields linear bridge $a = 0.8574$, $b = 17.0627 \;\Rightarrow\; m = 1.2765(0.8574) = \mathbf{1.0944}$, \; $c = 1.2765(17.0627) - 27.1341 = \mathbf{-5.3544}$.
+  \item \textbf{\color{accentai}AI-EIV (Winner):} DE + Adam with $(\hat{\eta}_{\mathrm{AI}} = 1.593,\, c_{\mathrm{Cauchy}} = 0.350,\, \gamma = 0.00)$ converges to $(m_z, c_z) = (0.8531, -0.0312) \;\Rightarrow\; m = 0.8531 \cdot \frac{66.4094}{52.6107} = \mathbf{1.0768}$, \; $c = 130.8797 + 66.4094(-0.0312) - 1.0768(118.4936) = \mathbf{1.2052}$.
 \end{itemize}
-\emph{Internally learned \texttt{AI-EIV} hyperparameters (independent of SLR/GOR2/GOR1): $\hat{\eta}_{\mathrm{AI}} = 1.593$, $c_{\mathrm{Cauchy}} = 0.350$, $\gamma = 0.00$.}}
+\emph{Ground-truth line: $Y = 1.0500 X + 5.0000$. \texttt{AI-EIV} reduces $\mathrm{RMSE}_{\mathrm{true\_line}}$ to $\mathbf{1.3695}$ ($-75.2\,\%$ vs. GOR1, $-76.2\,\%$ vs. SLR, $-88.2\,\%$ vs. GOR2).}}
 \end{highlightbox}
 
 \begin{figure}[H]
@@ -212,10 +243,10 @@ Table~\ref{tab:full_metrics_en} reports all thirteen metrics evaluated on the co
 \toprule
 \textbf{Metric} & \textbf{SLR} & \textbf{GOR2} & \textbf{GOR1} & \textbf{AI-EIV} \\
 \midrule
-Slope ($M$, true $= 1.0500$) & 0.9826 & 1.2765 & 1.0944 & \textbf{1.0768} \\
-Intercept ($C$, true $= 5.0000$) & 8.0128 & $-27.1341$ & $-5.3544$ & \textbf{1.2052} \\
-Slope bias ($\Delta M$) & $-0.0674$ & $+0.2265$ & $+0.0444$ & \textbf{+0.0268} \\
-Intercept bias ($\Delta C$) & $+3.0128$ & $-32.1341$ & $-10.3544$ & $-3.7948$ \\
+Estimated slope ($m$, true $= 1.0500$) & 0.9826 & 1.2765 & 1.0944 & \textbf{1.0768} \\
+Intercept ($c$, true $= 5.0000$) & 8.0128 & $-27.1341$ & $-5.3544$ & \textbf{1.2052} \\
+Slope bias ($\Delta m$) & $-0.0674$ & $+0.2265$ & $+0.0444$ & \textbf{+0.0268} \\
+Intercept bias ($\Delta c$) & $+3.0128$ & $-32.1341$ & $-10.3544$ & $-3.7948$ \\
 \rowcolor{softpink}
 \textbf{$\mathrm{RMSE}_{\mathrm{true\_line}}$ (error vs. true line)} & 5.7535 & 11.6110 & 5.5236 & \textbf{1.3695} \\
 $\mathrm{RMSE}_{\mathrm{vs\_y\_true}}$ & 17.3860 & 21.5606 & 17.9971 & 17.7175 \\
@@ -235,18 +266,19 @@ $\mathrm{CV\_R}^2$ (5-fold CV) & 0.6368 & 0.5642 & 0.6273 & 0.6333 \\
 
 \begin{table}[H]
 \centering
-\caption{Executive summary of the comparative analysis by model (Scenario~3).}
+\caption{Strengths, limitations, and comparative verdict for each of the four evaluated methods ($\eta = 1$).}
 \label{tab:verdict_en}
-\small
-\begin{tabularx}{\textwidth}{@{} >{\bfseries}l r r X X >{\bfseries}p{3.2cm} @{}}
+\footnotesize
+\renewcommand{\arraystretch}{1.20}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries}p{1.9cm} X X >{\bfseries}p{2.5cm} @{}}
 \toprule
-Model & \textbf{CV\_RMSE} & \textbf{CV\_R$^2$} & \textbf{Error in $X$ (EIV)} & \textbf{Stability} & Verdict \\
+Method & \textbf{Key Strengths} & \textbf{Key Limitations} & Verdict \\
 \midrule
-SLR & 32.6410 & 0.6368 & Uncorrected (attenuation) & Very high & Best raw predictive fit \\
-GOR2 & 35.7562 & 0.5642 & Full EIV correction & Medium ($\eta$- and outlier-sensitive) & Fragile pure EIV \\
-GOR1 & 33.0666 & 0.6273 & Robust EIV projection & Very high & Classical EIV compromise \\
+SLR (OLS) & Instant closed-form solution; minimum in-sample raw RMSE (Gauss--Markov); highest stability and $R^2$ on observed $Y$ ($0.6504$). & Ignores error in $X$ (attenuation bias: $m=0.9826$ vs. $1.0500$); $0\,\%$ breakdown point under outliers. & Predictive baseline (biased in EIV) \\
+GOR2 ($\eta=1$) & Accounts for measurement error in both axes; theoretically optimal MLE under pure Gaussian noise with exact known $\eta$. & Highly sensitive to outliers ($m=1.2765$, $\mathrm{RMSE}_{\mathrm{true\_line}}=11.6110$); unstable when $\eta$ is misspecified or correlation is low. & Fragile pure orthogonal \\
+GOR1 ($\eta=1$) & Slope bounded between SLR and GOR2; prevents GOR2 collapse and provides the best classical trade-off ($m=1.0944$, $\mathrm{MAE}=18.9983$). & Requires fixing $\eta$ a priori and inherits quadratic $L_2$ outlier sensitivity ($\mathrm{RMSE}_{\mathrm{true\_line}}=5.5236$). & Best classical method \\
 \rowcolor{softpink}
-AI-EIV & 32.7979 & 0.6333 & Robust AI (Cauchy-EIV + CV) & Very high (outlier-resistant) & Best AI Equation ($Y = MX + C$) \\
+AI-EIV (AI) & $100\,\%$ independent; outlier-resistant (Cauchy-EIV + MAD); learns $(\hat{\eta}_{\mathrm{AI}}, c, \gamma)$ via CV; lowest $\mathrm{RMSE}_{\mathrm{true\_line}}$ ($1.3695$), $|\Delta m|$ ($0.0268$), and $\mathrm{MAE}$ ($18.5810$). & Higher computational cost than closed-form formulas (iterative DE + Adam + CV); slightly lower asymptotic efficiency than GOR2 only under $100\,\%$ clean Gaussian noise ($1.93$ vs. $1.81$). & Best overall equation ($Y = mX + c$) \\
 \bottomrule
 \end{tabularx}
 \end{table}
